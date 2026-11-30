@@ -217,6 +217,9 @@ create policy "dev all" on public.email_settings for all to anon, authenticated 
 grant select, insert, update, delete on public.staff, public.form_fields, public.projects,
   public.daily_reports, public.app_settings, public.email_settings to anon, authenticated;
 grant usage, select on sequence public.rdm_report_seq to anon, authenticated;
+grant all on public.app_users, public.staff, public.form_fields, public.projects,
+  public.daily_reports, public.app_settings, public.email_settings to service_role;
+grant usage, select on sequence public.rdm_report_seq to service_role;
 
 -- app_users: la clave anon no puede leer ni escribir password_hash.
 revoke all on public.app_users from anon, authenticated;
