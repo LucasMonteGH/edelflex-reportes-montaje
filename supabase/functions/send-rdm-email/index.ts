@@ -125,7 +125,7 @@ Equipo Edelflex`;
       ${blockTitles ? `<p style="margin: 4px 0;"><strong>Frentes de trabajo:</strong> ${esc(blockTitles)}</p>` : ""}
       <p style="margin: 4px 0;"><strong>Conformidad del cliente:</strong> ${esc(rep.client_absent ? "Cliente no presente" : CONFORMITY[rep.conformity ?? ""] ?? "—")}</p>
       ${rep.client_comment ? `<p style="margin: 4px 0;"><strong>Comentario del cliente:</strong> ${esc(rep.client_comment)}</p>` : ""}
-      <p style="margin: 4px 0;"><strong>Cargado por:</strong> ${v(rep.created_by)}</p>
+      <p style="margin: 4px 0;"><strong>Firmado por Edelflex:</strong> ${v(rep.edelflex_signature_name)}</p>
     </div>
     <div style="background: #fffbeb; border: 1px solid #f59e0b; border-radius: 8px; padding: 16px; margin: 16px 0;">
       <h3 style="margin: 0 0 12px 0; color: #92400e;">📋 Datos del cliente para reenvío</h3>

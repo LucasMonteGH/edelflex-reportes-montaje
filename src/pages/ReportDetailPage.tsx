@@ -100,7 +100,7 @@ export default function ReportDetailPage() {
               <div className="text-xl font-bold text-primary">{report.report_number}</div>
               <div className="text-sm font-medium">{String(project.data.cliente ?? "")} · {String(project.data.proyecto ?? "")}</div>
               <div className="text-xs text-muted-foreground">
-                Cargado por {report.created_by ?? "—"} · {new Date(report.created_at).toLocaleString("es-AR")}
+                Firmado por {report.edelflex_signature_name || "—"} · {new Date(report.created_at).toLocaleString("es-AR")}
               </div>
             </div>
             <EmailBadge status={report.email_status} />
