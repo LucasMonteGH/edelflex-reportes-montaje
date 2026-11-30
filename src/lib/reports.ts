@@ -33,7 +33,9 @@ async function uploadAnswerPhotos(
   onProgress?: (p: SaveProgress) => void,
 ): Promise<Answers> {
   const out: Answers = { ...answers };
-  const total = fields.reduce((n, f) => n + countLocalPhotos(answers[f.field_key]), 0);
+  const total = fields
+    .filter((f) => f.input_type === "images" || f.input_type === "blocks")
+    .reduce((n, f) => n + countLocalPhotos(answers[f.field_key]), 0);
   let done = 0;
   const tick = () => onProgress?.({ label: "Subiendo fotos", current: ++done, total });
   if (total) onProgress?.({ label: "Subiendo fotos", current: 0, total });

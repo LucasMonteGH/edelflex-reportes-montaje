@@ -59,7 +59,7 @@ end $$;
 
 -- Usuario inicial: admin / CLAVE.RDM  (cambiarla desde Ajustes)
 insert into public.app_users (full_name, username, password_hash, role)
-values ('Administrador', 'admin', crypt('CLAVE.RDM', gen_salt('bf')), 'admin');
+values ('Administrador', 'admin', extensions.crypt('CLAVE.RDM', extensions.gen_salt('bf')), 'admin');
 
 -- ---------------------------------------------------------------------
 -- Personal Edelflex (opciones de "Tareas realizadas por")
@@ -153,7 +153,7 @@ create table public.daily_reports (
 create index daily_reports_project_idx on public.daily_reports (project_id, report_date desc);
 
 create or replace function public.rdm_set_report_number() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   if new.report_number is null then
     new.report_number := 'RDM-' || lpad(nextval('public.rdm_report_seq')::text, 5, '0');
@@ -164,7 +164,7 @@ create trigger daily_reports_number before insert on public.daily_reports
   for each row execute function public.rdm_set_report_number();
 
 create or replace function public.rdm_touch_updated_at() returns trigger
-language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
+language plpgsql set search_path = public as $$ begin new.updated_at := now(); return new; end $$;
 create trigger projects_touch before update on public.projects
   for each row execute function public.rdm_touch_updated_at();
 create trigger daily_reports_touch before update on public.daily_reports
@@ -212,6 +212,11 @@ create policy "dev all" on public.projects for all to anon, authenticated using 
 create policy "dev all" on public.daily_reports for all to anon, authenticated using (true) with check (true);
 create policy "dev all" on public.app_settings for all to anon, authenticated using (true) with check (true);
 create policy "dev all" on public.email_settings for all to anon, authenticated using (true) with check (true);
+
+-- Grants explícitos (los proyectos nuevos de Supabase no los dan por defecto).
+grant select, insert, update, delete on public.staff, public.form_fields, public.projects,
+  public.daily_reports, public.app_settings, public.email_settings to anon, authenticated;
+grant usage, select on sequence public.rdm_report_seq to anon, authenticated;
 
 -- app_users: la clave anon no puede leer ni escribir password_hash.
 revoke all on public.app_users from anon, authenticated;

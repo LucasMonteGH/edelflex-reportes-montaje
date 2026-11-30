@@ -42,6 +42,9 @@ export default function ReportFormPage() {
 
   // ---- carga inicial (+ borrador)
   useEffect(() => {
+    // Si el efecto se vuelve a ejecutar (o la pantalla se cierra), se ignora la carga vieja
+    // para que nunca pise lo que el usuario ya escribió.
+    let cancelled = false;
     (async () => {
       try {
         let rep: DailyReport | null = null;
@@ -62,6 +65,7 @@ export default function ReportFormPage() {
           loadFields("reporte", false),
         ]);
         if (pErr) throw pErr;
+        if (cancelled) return;
         const proj = p as Project;
         setProject(proj);
         setExisting(rep);
@@ -83,6 +87,7 @@ export default function ReportFormPage() {
         }
         draftKey.current = rep ? editDraftKey(rep.id) : newDraftKey(proj.id);
         const d = await loadDraft<ReportDraft>(draftKey.current);
+        if (cancelled) return;
         if (d) {
           a = d.answers;
           c = { ...c, ...(d.closure as Partial<Closure>) };
@@ -92,9 +97,12 @@ export default function ReportFormPage() {
         setClosure(c);
         setReady(true);
       } catch (e) {
-        toast.error((e as Error).message);
+        if (!cancelled) toast.error((e as Error).message);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pid, rid]);
 

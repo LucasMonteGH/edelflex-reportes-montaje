@@ -22,16 +22,21 @@ export default function ProjectFormPage() {
 
   useEffect(() => {
     if (!pid) return;
+    let cancelled = false;
     supabase
       .from("projects")
       .select("*")
       .eq("id", pid)
       .single()
       .then(({ data, error }) => {
+        if (cancelled) return;
         if (error) toast.error(error.message);
         else setAnswers((data as Project).data ?? {});
         setLoaded(true);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [pid]);
 
   const save = async () => {

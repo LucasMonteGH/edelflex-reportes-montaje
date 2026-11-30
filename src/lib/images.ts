@@ -64,9 +64,11 @@ export async function uploadPhotos(photos: Photo[], folder: string, onEach?: () 
 export function countLocalPhotos(value: unknown): number {
   if (!Array.isArray(value)) return 0;
   let n = 0;
-  for (const item of value as (Photo | Block)[]) {
-    if ("photos" in item) n += item.photos.filter((p) => isLocal(p.url)).length;
-    else if ("url" in item && isLocal(item.url)) n += 1;
+  for (const item of value as unknown[]) {
+    if (!item || typeof item !== "object") continue;
+    const it = item as Partial<Photo & Block>;
+    if (Array.isArray(it.photos)) n += it.photos.filter((p) => isLocal(p.url)).length;
+    else if (typeof it.url === "string" && isLocal(it.url)) n += 1;
   }
   return n;
 }
