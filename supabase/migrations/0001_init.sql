@@ -72,6 +72,14 @@ create table public.staff (
   created_at timestamptz not null default now()
 );
 
+-- Mismo listado de operarios que la app RDS (se pueden desactivar en Ajustes).
+insert into public.staff (name, sort_order) values
+  ('Almaráz Braian Fernando',10),('Castaño Walter Gastón',20),('Grabar Dario Ezequiel',30),('Colman Francisco Javier',40),
+  ('Lezcano Miguel Ángel',50),('De los Santos Ricardo José Luis',60),('Fernández Julio Rubén Darío',70),('Imende Gustavo Jorge',80),
+  ('Lieggi Emiliano Javier',90),('Oliver Aníbal Sebastián',100),('Segovia José María',110),('Varas Iglesias Leandro Daniel',120),
+  ('Varas Iglesias Nahuel Nicolás',130),('Canteros Jesús Leonel',140),('Gutiérrez Nicolás Enrique',150),('Alderete Braian Maximiliano',160),
+  ('Mauricio Ariza Pérez',170),('Jonathan Tah y Nieto',180);
+
 -- ---------------------------------------------------------------------
 -- Configurador de formularios (editable desde Ajustes, como en RDS)
 --   form = 'proyecto' → datos generales del proyecto

@@ -16,14 +16,14 @@ import { useAuth } from "@/lib/auth";
 import { CONFORMITY_OPTIONS, type Answers, type DailyReport, type FormField, type Project } from "@/lib/types";
 import { cn, todayISO } from "@/lib/utils";
 
-const emptyClosure = (edelflexName: string): Closure => ({
+const emptyClosure = (): Closure => ({
   conformity: null,
   client_comment: "",
   client_absent: false,
   client_signature: null,
   client_signature_name: "",
   edelflex_signature: null,
-  edelflex_signature_name: edelflexName,
+  edelflex_signature_name: "",
 });
 
 export default function ReportFormPage() {
@@ -34,7 +34,7 @@ export default function ReportFormPage() {
   const [existing, setExisting] = useState<DailyReport | null>(null);
   const [fields, setFields] = useState<FormField[] | null>(null);
   const [answers, setAnswers] = useState<Answers>({ fecha: todayISO() });
-  const [closure, setClosure] = useState<Closure>(emptyClosure(user?.full_name ?? ""));
+  const [closure, setClosure] = useState<Closure>(emptyClosure());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [ready, setReady] = useState(false);
@@ -72,7 +72,7 @@ export default function ReportFormPage() {
         setFields(all.filter((f) => f.active || (rep && rep.data[f.field_key] != null)));
 
         let a: Answers = { fecha: todayISO() };
-        let c = emptyClosure(user?.full_name ?? "");
+        let c = emptyClosure();
         if (rep) {
           a = { ...rep.data, fecha: rep.report_date };
           c = {

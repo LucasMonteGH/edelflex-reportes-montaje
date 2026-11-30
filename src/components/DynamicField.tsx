@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import type { Block, FormField, Photo } from "@/lib/types";
 import { loadStaff } from "@/lib/config";
 import { ChipMulti, ChipSingle, Field, YesNoToggle } from "./Controls";
@@ -65,53 +65,109 @@ export function DynamicField({
   );
 }
 
-/** Personal Edelflex (catálogo de Ajustes) + nombres agregados a mano. */
+/**
+ * Personal Edelflex (catálogo de Ajustes) + nombres agregados a mano.
+ * Desplegable compacto: cerrado muestra solo lo elegido; se contrae solo
+ * al tocar o pasar a otra pregunta.
+ */
 function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [staff, setStaff] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
   const [extra, setExtra] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     loadStaff()
       .then((s) => setStaff(s.filter((x) => x.active).map((x) => x.name)))
       .catch(() => setStaff([]));
   }, []);
-  const others = value.filter((v) => !staff.includes(v));
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: Event) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+
+  const toggle = (n: string) => onChange(value.includes(n) ? value.filter((v) => v !== n) : [...value, n]);
   const add = () => {
     const n = extra.trim();
     if (!n) return;
     if (!value.includes(n)) onChange([...value, n]);
     setExtra("");
   };
+  const options = [...staff, ...value.filter((v) => !staff.includes(v))];
+
   return (
-    <div className="space-y-2">
-      {staff.length > 0 && <ChipMulti value={value} onChange={onChange} options={staff} />}
-      {others.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {others.map((o) => (
-            <span key={o} className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">
-              {o}
-              <button type="button" aria-label={`Quitar ${o}`} onClick={() => onChange(value.filter((v) => v !== o))}>
-                <X className="h-4 w-4" />
-              </button>
-            </span>
-          ))}
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex min-h-12 w-full items-center gap-2 rounded-md border border-input bg-card px-3 py-2 text-left text-base transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+      >
+        <span className={value.length ? "flex-1" : "flex-1 text-muted-foreground"}>
+          {value.length ? formatList(value) : "Elegí quiénes trabajaron"}
+        </span>
+        {value.length > 1 && (
+          <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">{value.length}</span>
+        )}
+        <ChevronDown className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="mt-1 rounded-md border bg-card shadow-lg">
+          <ul className="max-h-72 overflow-y-auto py-1">
+            {options.length === 0 && (
+              <li className="px-3 py-2 text-sm text-muted-foreground">No hay personal cargado en Ajustes.</li>
+            )}
+            {options.map((n) => {
+              const on = value.includes(n);
+              return (
+                <li key={n}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(n)}
+                    className={`flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm hover:bg-muted ${on ? "font-semibold text-primary" : ""}`}
+                  >
+                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${on ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
+                      {on && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                    {n}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex gap-2 border-t p-2">
+            <Input
+              value={extra}
+              onChange={(e) => setExtra(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+              placeholder="Otro nombre (ej. contratista)"
+              className="h-10"
+            />
+            <Button variant="outline" className="h-10" onClick={add}>
+              <Plus className="h-4 w-4" /> Agregar
+            </Button>
+          </div>
+          <div className="border-t p-2">
+            <Button className="w-full" onClick={() => setOpen(false)}>
+              Listo
+            </Button>
+          </div>
         </div>
       )}
-      <div className="flex gap-2">
-        <Input
-          value={extra}
-          onChange={(e) => setExtra(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              add();
-            }
-          }}
-          placeholder={staff.length ? "Otro nombre o equipo (ej. Contratista X)" : "Nombre o iniciales"}
-        />
-        <Button variant="outline" className="h-12" onClick={add}>
-          <Plus className="h-4 w-4" /> Agregar
-        </Button>
-      </div>
     </div>
   );
 }
