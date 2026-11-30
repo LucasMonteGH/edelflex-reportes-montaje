@@ -72,13 +72,21 @@ create table public.staff (
   created_at timestamptz not null default now()
 );
 
--- Mismo listado de operarios que la app RDS (se pueden desactivar en Ajustes).
+-- Operarios de montaje (mismo listado que RDS, sin México ni los que no hacen montaje).
 insert into public.staff (name, sort_order) values
-  ('Almaráz Braian Fernando',10),('Castaño Walter Gastón',20),('Grabar Dario Ezequiel',30),('Colman Francisco Javier',40),
-  ('Lezcano Miguel Ángel',50),('De los Santos Ricardo José Luis',60),('Fernández Julio Rubén Darío',70),('Imende Gustavo Jorge',80),
-  ('Lieggi Emiliano Javier',90),('Oliver Aníbal Sebastián',100),('Segovia José María',110),('Varas Iglesias Leandro Daniel',120),
-  ('Varas Iglesias Nahuel Nicolás',130),('Canteros Jesús Leonel',140),('Gutiérrez Nicolás Enrique',150),('Alderete Braian Maximiliano',160),
-  ('Mauricio Ariza Pérez',170),('Jonathan Tah y Nieto',180);
+  ('Almaráz Braian Fernando',10),
+  ('Castaño Walter Gastón',20),
+  ('Colman Francisco Javier',30),
+  ('De los Santos Ricardo José Luis',40),
+  ('Imende Gustavo Jorge',50),
+  ('Lieggi Emiliano Javier',60),
+  ('Oliver Aníbal Sebastián',70),
+  ('Segovia José María',80),
+  ('Varas Iglesias Leandro Daniel',90),
+  ('Varas Iglesias Nahuel Nicolás',100),
+  ('Canteros Jesús Leonel',110),
+  ('Gutiérrez Nicolás Enrique',120),
+  ('Alderete Braian Maximiliano',130);
 
 -- ---------------------------------------------------------------------
 -- Configurador de formularios (editable desde Ajustes, como en RDS)
