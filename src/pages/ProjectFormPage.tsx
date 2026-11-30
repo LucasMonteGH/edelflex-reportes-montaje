@@ -59,7 +59,7 @@ export default function ProjectFormPage() {
   return (
     <>
       <AppHeader title={pid ? "Editar proyecto" : "Nuevo proyecto"} subtitle="Información general" />
-      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(-1)}>
           <ArrowLeft className="h-4 w-4" /> Volver
         </Button>

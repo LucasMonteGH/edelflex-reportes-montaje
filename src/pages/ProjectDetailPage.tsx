@@ -79,7 +79,7 @@ export default function ProjectDetailPage() {
   return (
     <>
       <AppHeader title={String(project.data.proyecto ?? "Proyecto")} subtitle={String(project.data.cliente ?? "")} />
-      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(`/proyectos?tab=${project.status}`)}>
           <ArrowLeft className="h-4 w-4" /> Volver a proyectos
         </Button>
@@ -153,7 +153,7 @@ export default function ProjectDetailPage() {
               {reports.map((r) => {
                 const by = formatList(r.data.realizado_por);
                 return (
-                  <Link key={r.id} to={`/reportes/${r.id}`} className="block rounded-lg border bg-background p-3 transition-colors hover:border-primary/50">
+                  <Link key={r.id} to={`/reportes/${r.id}`} className="block rounded-lg border bg-background p-3 transition-colors">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="font-bold text-primary">{r.report_number}</div>

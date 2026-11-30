@@ -8,8 +8,8 @@ type Size = "default" | "sm" | "lg" | "icon";
 
 const variants: Record<Variant, string> = {
   default: "bg-primary text-primary-foreground hover:bg-primary/90",
-  outline: "border bg-card hover:bg-muted",
-  ghost: "hover:bg-muted",
+  outline: "border bg-card active:bg-muted",
+  ghost: "active:bg-muted",
   destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
   secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
 };
@@ -47,7 +47,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     <input
       ref={ref}
       className={cn(
-        "h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/20",
+        "block h-12 w-full min-w-0 max-w-full appearance-none rounded-md border border-input bg-card px-3 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/20 [&::-webkit-date-and-time-value]:text-left",
         className,
       )}
       {...props}
@@ -61,7 +61,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
       <textarea
         ref={ref}
         className={cn(
-          "min-h-[110px] w-full rounded-md border border-input bg-card px-3 py-2 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/20",
+          "block min-h-[110px] w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/20",
           className,
         )}
         {...props}
@@ -152,7 +152,7 @@ export function Modal({
       <div className="w-full max-w-md rounded-xl bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start justify-between gap-2">
           <h3 className="text-lg font-semibold">{title}</h3>
-          <button className="rounded p-1 text-muted-foreground hover:bg-muted" onClick={onClose} aria-label="Cerrar">
+          <button className="rounded p-1 text-muted-foreground active:bg-muted" onClick={onClose} aria-label="Cerrar">
             <X className="h-5 w-5" />
           </button>
         </div>

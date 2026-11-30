@@ -64,7 +64,7 @@ export function ImageUploader({ photos, onChange }: { photos: Photo[]; onChange:
             <button
               type="button"
               onClick={() => cameraRef.current?.click()}
-              className="flex min-h-[56px] w-full items-center gap-3 rounded-lg border bg-card px-4 text-base font-medium hover:bg-muted"
+              className="flex min-h-[56px] w-full items-center gap-3 rounded-lg border bg-card px-4 text-base font-medium active:bg-muted"
             >
               <Camera className="h-5 w-5 text-accent" />
               Tomar foto
@@ -72,7 +72,7 @@ export function ImageUploader({ photos, onChange }: { photos: Photo[]; onChange:
             <button
               type="button"
               onClick={() => galleryRef.current?.click()}
-              className="mt-2 flex min-h-[56px] w-full items-center gap-3 rounded-lg border bg-card px-4 text-base font-medium hover:bg-muted"
+              className="mt-2 flex min-h-[56px] w-full items-center gap-3 rounded-lg border bg-card px-4 text-base font-medium active:bg-muted"
             >
               <ImageIcon className="h-5 w-5 text-accent" />
               Elegir de galería

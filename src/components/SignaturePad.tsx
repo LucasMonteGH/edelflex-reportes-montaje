@@ -56,7 +56,7 @@ export function SignaturePad({
         <div className="fixed inset-0 z-[100] flex flex-col bg-white">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <h2 className="text-base font-bold text-primary">{label}</h2>
-            <button type="button" onClick={() => setOpen(false)} className="rounded-md p-2 text-muted-foreground hover:bg-muted" aria-label="Cerrar">
+            <button type="button" onClick={() => setOpen(false)} className="rounded-md p-2 text-muted-foreground active:bg-muted" aria-label="Cerrar">
               <X className="h-5 w-5" />
             </button>
           </div>

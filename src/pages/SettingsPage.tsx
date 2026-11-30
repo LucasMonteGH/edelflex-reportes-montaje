@@ -15,7 +15,7 @@ export default function SettingsPage() {
   return (
     <>
       <AppHeader title="Ajustes" />
-      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <Card>
           <div className="mb-1 text-xs text-muted-foreground">Sesión activa</div>
           <div className="flex items-center gap-2">

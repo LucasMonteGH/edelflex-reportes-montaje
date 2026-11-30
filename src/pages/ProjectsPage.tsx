@@ -55,7 +55,7 @@ export default function ProjectsPage() {
   return (
     <>
       <AppHeader title="Proyectos" subtitle="Reportes diarios de montaje" />
-      <main className="mx-auto max-w-2xl px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <div className="mb-4 flex justify-end">
           <Link to="/proyectos/nuevo">
             <Button>
@@ -100,7 +100,7 @@ export default function ProjectsPage() {
 
         <div className="space-y-3">
           {filtered.map((p) => (
-            <Link key={p.id} to={`/proyectos/${p.id}`} className="block rounded-xl border bg-card p-4 shadow-sm transition-colors hover:border-primary/50">
+            <Link key={p.id} to={`/proyectos/${p.id}`} className="block rounded-xl border bg-card p-4 shadow-sm transition-colors">
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-base font-bold text-primary">{String(p.data.proyecto ?? "Sin nombre")}</div>

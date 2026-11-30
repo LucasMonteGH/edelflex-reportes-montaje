@@ -112,7 +112,7 @@ function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: stri
         aria-expanded={open}
         className="flex min-h-12 w-full items-center gap-2 rounded-md border border-input bg-card px-3 py-2 text-left text-base transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
       >
-        <span className={value.length ? "flex-1" : "flex-1 text-muted-foreground"}>
+        <span className={value.length ? "min-w-0 flex-1 break-words" : "min-w-0 flex-1 text-muted-foreground"}>
           {value.length ? formatList(value) : "Elegí quiénes trabajaron"}
         </span>
         {value.length > 1 && (
@@ -121,8 +121,8 @@ function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: stri
         <ChevronDown className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div className="mt-1 rounded-md border bg-card shadow-lg">
-          <ul className="max-h-72 overflow-y-auto py-1">
+        <div className="mt-1 overflow-hidden rounded-md border bg-card shadow-sm">
+          <ul className="divide-y">
             {options.length === 0 && (
               <li className="px-3 py-2 text-sm text-muted-foreground">No hay personal cargado en Ajustes.</li>
             )}
@@ -133,12 +133,19 @@ function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: stri
                   <button
                     type="button"
                     onClick={() => toggle(n)}
-                    className={`flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm hover:bg-muted ${on ? "font-semibold text-primary" : ""}`}
+                    aria-pressed={on}
+                    className={`flex min-h-12 w-full touch-manipulation select-none items-center gap-3 px-3 py-2 text-left text-[15px] leading-snug ${
+                      on ? "bg-primary/5 font-semibold text-primary" : "bg-card text-foreground"
+                    }`}
                   >
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${on ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
-                      {on && <Check className="h-3.5 w-3.5" />}
+                    <span
+                      aria-hidden
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2"
+                      style={on ? { background: "#1e3a5f", borderColor: "#1e3a5f" } : { background: "#ffffff", borderColor: "#cbd5e1" }}
+                    >
+                      {on && <Check className="h-4 w-4 text-white" strokeWidth={3} />}
                     </span>
-                    {n}
+                    <span className="min-w-0 flex-1 break-words">{n}</span>
                   </button>
                 </li>
               );
@@ -155,9 +162,9 @@ function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: stri
                 }
               }}
               placeholder="Otro nombre (ej. contratista)"
-              className="h-10"
+              className="h-10 flex-1"
             />
-            <Button variant="outline" className="h-10" onClick={add}>
+            <Button variant="outline" className="h-10 shrink-0" onClick={add}>
               <Plus className="h-4 w-4" /> Agregar
             </Button>
           </div>

@@ -32,7 +32,7 @@ export default function App() {
       {!authed ? (
         <LoginScreen />
       ) : (
-        <div className="min-h-screen bg-background pb-24">
+        <div className="min-h-dvh overflow-x-clip bg-background">
           <Routes>
             <Route path="/" element={<Navigate to="/proyectos" replace />} />
             <Route path="/proyectos" element={<ProjectsPage />} />
@@ -49,7 +49,7 @@ export default function App() {
           <BottomNav />
         </div>
       )}
-      <Toaster position="top-center" richColors closeButton />
+      <Toaster position="top-center" richColors closeButton offset={72} mobileOffset={{ top: 72, left: 12, right: 12 }} />
     </>
   );
 }

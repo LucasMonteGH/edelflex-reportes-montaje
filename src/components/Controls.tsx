@@ -41,7 +41,7 @@ export function ChipMulti({
               "min-h-[48px] rounded-lg border-2 px-3 text-sm font-semibold transition-all",
               active
                 ? "border-primary bg-primary text-primary-foreground shadow"
-                : "border-border bg-white text-foreground hover:border-primary/50",
+                : "border-border bg-white text-foreground",
             )}
           >
             {o}
@@ -72,7 +72,7 @@ export function ChipSingle({
             "min-h-[48px] rounded-lg border-2 px-3 text-sm font-semibold transition-all",
             value === o
               ? "border-primary bg-primary text-primary-foreground shadow"
-              : "border-border bg-white text-foreground hover:border-primary/50",
+              : "border-border bg-white text-foreground",
           )}
         >
           {o}

@@ -16,7 +16,7 @@ export default function DraftsPage() {
   return (
     <>
       <AppHeader title="Borradores" subtitle="Guardados en este dispositivo" />
-      <main className="mx-auto max-w-2xl space-y-3 px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl space-y-3 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         {!drafts ? (
           <Spinner className="mx-auto" />
         ) : drafts.length === 0 ? (

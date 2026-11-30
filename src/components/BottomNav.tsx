@@ -9,7 +9,7 @@ const tabs = [
 
 export function BottomNav() {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t bg-card shadow-[0_-4px_20px_-8px_rgba(0,0,0,0.1)]">
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t bg-card shadow-[0_-4px_20px_-8px_rgba(0,0,0,0.1)]">
       <div className="mx-auto flex max-w-2xl items-stretch justify-around">
         {tabs.map((t) => (
           <NavLink

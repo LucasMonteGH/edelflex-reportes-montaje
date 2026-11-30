@@ -89,7 +89,7 @@ export default function ReportDetailPage() {
   return (
     <>
       <AppHeader title={report.report_number} subtitle={`${project.data.proyecto ?? ""} · ${formatDate(report.report_date)}`} />
-      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-24 pt-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(`/proyectos/${project.id}`)}>
           <ArrowLeft className="h-4 w-4" /> Volver al proyecto
         </Button>

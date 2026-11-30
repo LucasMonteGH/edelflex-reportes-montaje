@@ -210,7 +210,7 @@ export default function ReportFormPage() {
         title={existing ? `Editar ${existing.report_number}` : "Nuevo reporte diario"}
         subtitle={`${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`}
       />
-      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-28 pt-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-4">
         <div className="flex items-center justify-between">
           <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(-1)}>
             <ArrowLeft className="h-4 w-4" /> Volver
