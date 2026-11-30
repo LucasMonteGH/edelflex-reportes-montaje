@@ -95,8 +95,8 @@ export default function ProjectDetailPage() {
           <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
             {fields.map((f) => (
               <div key={f.id} className={f.input_type === "textarea" ? "sm:col-span-2" : ""}>
-                <dt className="text-xs text-muted-foreground">{f.label}</dt>
-                <dd className="font-medium">
+                <dt className="text-xs font-bold text-foreground">{f.label}</dt>
+                <dd className="font-normal">
                   <AnswerView field={f} value={project.data[f.field_key]} />
                 </dd>
               </div>

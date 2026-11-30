@@ -132,7 +132,7 @@ export default function ReportDetailPage() {
           <CardTitle icon={<ClipboardList className="h-5 w-5 text-primary" />}>Reporte del día</CardTitle>
           {fields.map((f) => (
             <div key={f.id}>
-              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{f.label}</div>
+              <div className="mb-1 text-sm font-bold text-foreground">{f.label}</div>
               <div className="text-sm">
                 <AnswerView field={f} value={f.field_key === "fecha" ? report.report_date : report.data[f.field_key]} />
               </div>

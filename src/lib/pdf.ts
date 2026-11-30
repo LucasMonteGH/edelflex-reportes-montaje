@@ -121,10 +121,12 @@ function pairRows(pdf: jsPDF, rows: [Cell | null, Cell | null][], startY: number
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(7.4);
   for (const row of rows) {
+    pdf.setFont("helvetica", "normal");
     const values = row.map((c) => (c ? split(pdf, c.value, valueW - 3) : []));
     const offsets = [0, 0];
     let cont = false;
     do {
+      pdf.setFont("helvetica", "bold");
       const labels = row.map((c) => (c ? split(pdf, cont ? `${c.label} (cont.)` : c.label, LABEL_COL_W - 3) : []));
       const avail = Math.floor((CONTENT_BOTTOM - y - pad * 2) / lineH);
       const chunks = values.map((l, i) => l.slice(offsets[i], offsets[i]! + Math.max(0, avail)));
@@ -143,7 +145,9 @@ function pairRows(pdf: jsPDF, rows: [Cell | null, Cell | null][], startY: number
         pdf.line(x + LABEL_COL_W, y, x + LABEL_COL_W, y + rowH);
         if (!row[s]) continue;
         color(pdf, "text", BLACK);
+        pdf.setFont("helvetica", "bold");
         pdf.text(labels[s]!, x + 1.5, y + pad + 2.7);
+        pdf.setFont("helvetica", "normal");
         pdf.text(chunks[s]!, x + LABEL_COL_W + 1.5, y + pad + 2.7);
         offsets[s]! += chunks[s]!.length;
       }
@@ -165,7 +169,9 @@ function fullRow(pdf: jsPDF, label: string, value: string, startY: number): numb
   let off = 0;
   let cont = false;
   do {
+    pdf.setFont("helvetica", "bold");
     const lab = split(pdf, cont ? `${label} (cont.)` : label, LABEL_COL_W - 3);
+    pdf.setFont("helvetica", "normal");
     const avail = Math.floor((CONTENT_BOTTOM - y - pad * 2) / lineH);
     const chunk = lines.slice(off, off + Math.max(0, avail));
     const rowH = Math.max(6.5, pad * 2 + Math.max(lab.length, chunk.length, 1) * lineH);
@@ -178,7 +184,9 @@ function fullRow(pdf: jsPDF, label: string, value: string, startY: number): numb
     pdf.rect(MARGIN, y, CONTENT_W, rowH);
     pdf.line(MARGIN + LABEL_COL_W, y, MARGIN + LABEL_COL_W, y + rowH);
     color(pdf, "text", BLACK);
+    pdf.setFont("helvetica", "bold");
     pdf.text(lab, MARGIN + 1.5, y + pad + 2.8);
+    pdf.setFont("helvetica", "normal");
     pdf.text(chunk, MARGIN + LABEL_COL_W + 1.5, y + pad + 2.8);
     off += chunk.length;
     y += rowH;
@@ -444,17 +452,32 @@ export async function generateRdmPdf(input: PdfInput): Promise<Blob> {
         pdf.text("Cliente no presente", x + halfW / 2, y + sigH / 2, { align: "center" });
       }
     });
-    pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7.4);
     color(pdf, "text", BLACK);
     const clientName = report.client_absent ? "-" : report.client_signature_name?.trim() || "";
-    pdf.text(clean(`Firma y aclaración Cliente: ${clientName}`), MARGIN + halfW / 2, y + sigH + 5, { align: "center", maxWidth: halfW - 4 });
-    pdf.text(
-      clean(`Firma y aclaración Edelflex: ${report.edelflex_signature_name?.trim() || ""}`),
-      MARGIN + halfW + halfW / 2,
-      y + sigH + 5,
-      { align: "center", maxWidth: halfW - 4 },
-    );
+    const caption = (label: string, name: string, cx: number) => {
+      const l = clean(label);
+      const n = clean(name);
+      pdf.setFont("helvetica", "bold");
+      const lw = pdf.getTextWidth(l);
+      pdf.setFont("helvetica", "normal");
+      const nw = pdf.getTextWidth(n);
+      if (lw + nw > halfW - 4) {
+        // No entra en una línea: etiqueta arriba, nombre abajo.
+        pdf.setFont("helvetica", "bold");
+        pdf.text(l.trim(), cx, y + sigH + 3.6, { align: "center", maxWidth: halfW - 4 });
+        pdf.setFont("helvetica", "normal");
+        pdf.text(n, cx, y + sigH + 6.8, { align: "center", maxWidth: halfW - 4 });
+        return;
+      }
+      const x0 = cx - (lw + nw) / 2;
+      pdf.setFont("helvetica", "bold");
+      pdf.text(l, x0, y + sigH + 5);
+      pdf.setFont("helvetica", "normal");
+      pdf.text(n, x0 + lw, y + sigH + 5);
+    };
+    caption("Firma y aclaración Cliente: ", clientName, MARGIN + halfW / 2);
+    caption("Firma y aclaración Edelflex: ", report.edelflex_signature_name?.trim() || "", MARGIN + halfW + halfW / 2);
     y += sigH + labH;
   }
 
