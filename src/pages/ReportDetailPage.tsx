@@ -46,7 +46,9 @@ export default function ReportDetailPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = pdfFileName(report, project);
+      document.body.appendChild(a); // en Android el nombre del archivo solo se respeta si el link está en la página
       a.click();
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (e) {
       toast.error((e as Error).message);

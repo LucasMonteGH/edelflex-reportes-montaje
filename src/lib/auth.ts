@@ -58,3 +58,28 @@ export function logout() {
   localStorage.removeItem(SESSION_KEY);
   emit();
 }
+
+/**
+ * Revalida la sesión contra la base (al abrir la app y al volver a ella):
+ * si el usuario fue eliminado o deshabilitado se cierra la sesión, y si le
+ * cambiaron el rol o el nombre se actualiza sin tener que volver a entrar.
+ */
+export async function refreshSession(): Promise<void> {
+  const s = getSession();
+  if (!s) return;
+  const { data, error } = await supabase
+    .from("app_users")
+    .select("id, full_name, username, role, enabled")
+    .eq("id", s.id)
+    .maybeSingle();
+  if (error) return; // sin conexión: se mantiene la sesión
+  if (!data || !data.enabled) {
+    logout();
+    return;
+  }
+  const next = JSON.stringify(data);
+  if (next !== localStorage.getItem(SESSION_KEY)) {
+    localStorage.setItem(SESSION_KEY, next);
+    emit();
+  }
+}

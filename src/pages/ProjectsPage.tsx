@@ -27,7 +27,7 @@ export default function ProjectsPage() {
       setLoading(true);
       const [{ data, error }, { data: reps }] = await Promise.all([
         supabase.from("projects").select("*").order("created_at", { ascending: false }),
-        supabase.from("daily_reports").select("project_id, report_date"),
+        supabase.from("project_report_stats").select("project_id, reports, last_date"),
       ]);
       if (error) {
         toast.error(error.message);
@@ -36,9 +36,9 @@ export default function ProjectsPage() {
       }
       const count: Record<string, number> = {};
       const last: Record<string, string> = {};
-      (reps ?? []).forEach((r: { project_id: string; report_date: string }) => {
-        count[r.project_id] = (count[r.project_id] ?? 0) + 1;
-        if (!last[r.project_id] || r.report_date > last[r.project_id]!) last[r.project_id] = r.report_date;
+      (reps ?? []).forEach((r: { project_id: string; reports: number; last_date: string }) => {
+        count[r.project_id] = r.reports;
+        last[r.project_id] = r.last_date;
       });
       setRows(((data ?? []) as Project[]).map((p) => ({ ...p, reports: count[p.id] ?? 0, last_date: last[p.id] ?? null })));
       setLoading(false);

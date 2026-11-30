@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
-import { useAuth } from "@/lib/auth";
+import { refreshSession, useAuth } from "@/lib/auth";
 import { supabaseConfigured } from "@/lib/supabase";
 import { LoginScreen } from "@/components/LoginScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -14,6 +15,13 @@ import SettingsPage from "@/pages/SettingsPage";
 
 export default function App() {
   const { authed } = useAuth();
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    void refreshSession();
+    const onVisible = () => document.visibilityState === "visible" && void refreshSession();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
   if (!supabaseConfigured) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center">

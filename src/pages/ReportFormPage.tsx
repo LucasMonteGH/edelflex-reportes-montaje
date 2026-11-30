@@ -67,6 +67,11 @@ export default function ReportFormPage() {
         if (pErr) throw pErr;
         if (cancelled) return;
         const proj = p as Project;
+        if (!rep && proj.status === "cerrado") {
+          toast.error("El proyecto está cerrado: no se pueden cargar reportes nuevos");
+          navigate(`/proyectos/${proj.id}`, { replace: true });
+          return;
+        }
         setProject(proj);
         setExisting(rep);
         setFields(all.filter((f) => f.active || (rep && rep.data[f.field_key] != null)));

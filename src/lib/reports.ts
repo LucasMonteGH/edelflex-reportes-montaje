@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import { loadFields, loadSettings } from "./config";
-import { countLocalPhotos, dataUrlToBlob, removeFolder, uploadBlob, uploadPhotos } from "./images";
+import { countLocalPhotos, dataUrlToBlob, listFolder, removeFolder, uploadBlob, uploadPhotos } from "./images";
+import { BUCKET } from "./supabase";
 import { generateRdmPdf } from "./pdf";
 import type { Answers, Block, Conformity, DailyReport, FormField, Photo, Project } from "./types";
 
@@ -96,7 +97,26 @@ export async function saveReport(opts: {
         .select("*")
         .single();
   if (res.error) throw res.error;
+  if (existing) await removeUnusedPhotos(fields, answers, folder);
   return res.data as DailyReport;
+}
+
+/** Al editar: borra del almacenamiento las fotos que se sacaron del reporte. */
+async function removeUnusedPhotos(fields: FormField[], answers: Answers, folder: string) {
+  try {
+    const used = new Set<string>();
+    const add = (p: Photo) => p.path && used.add(p.path);
+    for (const f of fields) {
+      const v = answers[f.field_key];
+      if (!Array.isArray(v)) continue;
+      if (f.input_type === "images") (v as Photo[]).forEach(add);
+      if (f.input_type === "blocks") (v as Block[]).forEach((b) => (b.photos ?? []).forEach(add));
+    }
+    const stale = (await listFolder(`${folder}/fotos`)).filter((p) => !used.has(p));
+    if (stale.length) await supabase.storage.from(BUCKET).remove(stale);
+  } catch (e) {
+    console.warn("[removeUnusedPhotos]", e); // no bloquea el guardado
+  }
 }
 
 export async function loadReportBundle(reportId: string) {
