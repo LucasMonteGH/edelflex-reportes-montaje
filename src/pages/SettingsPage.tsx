@@ -298,12 +298,42 @@ function EmailCard() {
   const [from, setFrom] = useState("");
   const [cc, setCc] = useState<{ id: string; email: string }[]>([]);
   const [newCc, setNewCc] = useState("");
+  const [extras, setExtras] = useState<{ email: string; secret: string }[]>([]);
+  const [newExtra, setNewExtra] = useState("");
 
   const load = async () => {
     const [s, { data }] = await Promise.all([loadSettings(), supabase.from("email_settings").select("id, email").order("created_at")]);
     setMainTo(s.internal_notification_email ?? "");
     setFrom(s.email_from ?? "");
     setCc(data ?? []);
+    try {
+      const x = JSON.parse(s.extra_recipients || "[]");
+      setExtras(Array.isArray(x) ? x : []);
+    } catch {
+      setExtras([]);
+    }
+  };
+
+  const saveExtras = async (next: { email: string; secret: string }[], ok: string) => {
+    try {
+      await saveSetting("extra_recipients", JSON.stringify(next));
+      setExtras(next);
+      toast.success(ok);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const addExtra = async () => {
+    const v = newExtra.trim().toLowerCase();
+    if (!EMAIL_RE.test(v)) return toast.error("Email inválido");
+    if (v === mainTo.trim().toLowerCase()) return toast.error("Es el destinatario principal: ya recibe los mails");
+    if (extras.some((x) => x.email === v)) return toast.error("Ya está en la lista");
+    // Próximo nombre libre: RESEND_API_KEY_2, _3, …
+    const used = new Set(extras.map((x) => x.secret));
+    let n = 2;
+    while (used.has(`RESEND_API_KEY_${n}`)) n++;
+    setNewExtra("");
+    await saveExtras([...extras, { email: v, secret: `RESEND_API_KEY_${n}` }], "Destinatario agregado: ahora falta cargar su clave en Supabase");
   };
   useEffect(() => {
     void load();
@@ -381,6 +411,42 @@ function EmailCard() {
                 void load();
               }}
             >
+              <Plus className="h-4 w-4" /> Agregar
+            </Button>
+          </div>
+        </div>
+        <div className="rounded-lg border border-primary/20 bg-secondary/50 p-3">
+          <label className="mb-1 block text-sm font-medium">Destinatarios con cuenta propia de Resend</label>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Sin dominio verificado, Resend solo entrega al dueño de cada cuenta. Cada persona de esta lista crea su cuenta gratis
+            en resend.com con su mail, genera una clave y la carga en Supabase (Edge Functions → Secrets) con el nombre que
+            figura acá. Cada reporte se le envía con su propia clave.
+          </p>
+          <div className="mb-2 space-y-1">
+            {extras.length === 0 && <p className="text-sm text-muted-foreground">Nadie agregado.</p>}
+            {extras.map((x) => (
+              <div key={x.secret} className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="break-all font-medium">{x.email}</div>
+                  <div className="text-xs text-muted-foreground">
+                    Clave en Supabase: <code className="rounded bg-muted px-1 font-mono">{x.secret}</code>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive"
+                  aria-label={`Quitar ${x.email}`}
+                  onClick={() => saveExtras(extras.filter((y) => y.secret !== x.secret), "Destinatario quitado")}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Input value={newExtra} onChange={(e) => setNewExtra(e.target.value)} className="h-10" placeholder="companero@edelflex.com" />
+            <Button size="sm" className="h-10" onClick={addExtra}>
               <Plus className="h-4 w-4" /> Agregar
             </Button>
           </div>

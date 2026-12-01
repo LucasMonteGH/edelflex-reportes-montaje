@@ -3,6 +3,11 @@
 // con el PDF del día completo hasta ese momento adjunto por URL.
 // Mismo esquema que send-report-email de RDS: destinatario principal +
 // copias (CC) configurables en Ajustes, remitente configurable, Resend.
+//
+// Destinatarios con cuenta propia de Resend: sin dominio verificado, Resend
+// solo entrega al dueño de cada cuenta. Por eso cada persona extra tiene su
+// propia cuenta y su clave en un secreto (RESEND_API_KEY_2, _3, …); el mismo
+// mail se envía una vez por cada una (Ajustes → app_settings.extra_recipients).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -47,10 +52,10 @@ const CONFORMITY: Record<string, string> = {
   no_conforme: "No conforme",
 };
 
-async function sendResend(payload: unknown) {
+async function sendResend(payload: unknown, apiKey = RESEND_API_KEY) {
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   return { resp, body: await resp.text() };
@@ -87,11 +92,21 @@ Deno.serve(async (req) => {
     const { data: settings } = await supabase
       .from("app_settings")
       .select("key, value")
-      .in("key", ["internal_notification_email", "email_from"]);
+      .in("key", ["internal_notification_email", "email_from", "extra_recipients"]);
     const map: Record<string, string> = {};
     (settings ?? []).forEach((s: { key: string; value: string }) => (map[s.key] = s.value));
     const internalTo = map.internal_notification_email?.trim() || "lucas.monte@edelflex.com";
     const fromAddr = map.email_from?.trim() || Deno.env.get("RESEND_FROM") || "Edelflex <onboarding@resend.dev>";
+    let extras: { email: string; secret: string }[] = [];
+    try {
+      const parsed = JSON.parse(map.extra_recipients || "[]");
+      if (Array.isArray(parsed))
+        extras = parsed.filter(
+          (x: any) => x && EMAIL_RE.test(String(x.email ?? "")) && /^RESEND_API_KEY_\d+$/.test(String(x.secret ?? "")),
+        );
+    } catch {
+      extras = [];
+    }
 
     const { data: ccRows } = await supabase.from("email_settings").select("email");
     const ccRaw = (ccRows ?? []).map((x: { email: string }) => String(x.email ?? "").trim().toLowerCase()).filter(Boolean);
@@ -212,7 +227,31 @@ Equipo Edelflex`;
       console.error("[send-rdm-email] resend error", resp.status, body);
       return jsonRes({ ok: false, error: `Resend ${resp.status}: ${body}` }, 502);
     }
-    return jsonRes({ ok: true, to: internalTo, cc: usedCc, ccDropped: dropped }, 200);
+
+    // Mismo mail a cada destinatario con cuenta propia de Resend (con SU clave).
+    const extraFailed: { email: string; error: string }[] = [];
+    for (const x of extras) {
+      if (x.email.toLowerCase() === internalTo.toLowerCase()) continue;
+      const key = Deno.env.get(x.secret);
+      if (!key) {
+        extraFailed.push({ email: x.email, error: `falta cargar el secreto ${x.secret} en Supabase` });
+        continue;
+      }
+      const extraPayload: Record<string, unknown> = { ...payload, to: [x.email] };
+      delete extraPayload.cc;
+      const r = await sendResend(extraPayload, key);
+      if (!r.resp.ok) {
+        console.warn("[send-rdm-email] extra error", x.email, r.resp.status, r.body);
+        let msg = `Resend ${r.resp.status}`;
+        try {
+          msg = JSON.parse(r.body)?.message || msg;
+        } catch {
+          /* ignore */
+        }
+        extraFailed.push({ email: x.email, error: msg });
+      }
+    }
+    return jsonRes({ ok: true, to: internalTo, cc: usedCc, ccDropped: dropped, extraFailed }, 200);
   } catch (e) {
     console.error("[send-rdm-email] error", e);
     return jsonRes({ ok: false, error: (e as Error).message || "Error desconocido" }, 500);

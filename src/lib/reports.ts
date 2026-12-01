@@ -278,15 +278,20 @@ export async function publishDay(
     }
     if (!data || data.ok !== true) throw new Error(data?.error || "Respuesta inválida del servidor de mail");
     const dropped: string[] = Array.isArray(data.ccDropped) ? data.ccDropped : [];
+    const extraFailed: { email: string; error: string }[] = Array.isArray(data.extraFailed) ? data.extraFailed : [];
+    const notes = [
+      dropped.length ? `Enviado sin copia: ${dropped.join(", ")}` : "",
+      extraFailed.length ? `Enviado, pero no a: ${extraFailed.map((x) => `${x.email} (${x.error})`).join("; ")}` : "",
+    ].filter(Boolean);
     await supabase
       .from("daily_reports")
       .update({
         email_status: "enviado",
         email_sent_at: new Date().toISOString(),
-        email_error: dropped.length ? `Enviado sin copia: ${dropped.join(", ")}` : null,
+        email_error: notes.length ? notes.join(" · ") : null,
       })
       .eq("id", dayId);
-    return { ok: true, ccDropped: dropped };
+    return { ok: true, ccDropped: [...dropped, ...extraFailed.map((x) => x.email)] };
   } catch (e) {
     const msg = (e as Error)?.message || "Error desconocido";
     console.error("[publishDay]", e);

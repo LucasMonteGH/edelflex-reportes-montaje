@@ -51,6 +51,20 @@ Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga.
   obligatorio, opciones, ayuda; ordenar (↑/↓); activar/desactivar; agregar y eliminar.
   Las preguntas originales no se eliminan (se pueden desactivar). La conformidad y las firmas son fijas.
 
+## Mails a más de una persona (sin dominio verificado)
+
+Sin dominio verificado, Resend solo entrega al dueño de cada cuenta. Para sumar destinatarios:
+1. La persona crea una cuenta gratis en resend.com **con su propio mail** y genera una API Key
+   (*API Keys → Create API Key*, permiso *Sending access*).
+2. En la app: *Ajustes → Notificaciones por email → Destinatarios con cuenta propia de Resend* → agregar su
+   mail. La app muestra el nombre del secreto que le corresponde (`RESEND_API_KEY_2`, `_3`, …).
+3. La persona (o el admin de Supabase) carga la clave en Supabase → *Edge Functions → Secrets* con ese nombre.
+4. Cada reporte se le envía con su propia clave. Si falta la clave o falla, el reporte lo indica
+   ("Enviado, pero no a: …") y el mail principal sale igual.
+
+Cuando se verifique el dominio (edelflex.com) en Resend, alcanza con poner el remitente en Ajustes y usar
+*Copias (CC)*.
+
 ## Stack
 
 - React 19 + TypeScript + Vite + Tailwind CSS v4 + React Router
