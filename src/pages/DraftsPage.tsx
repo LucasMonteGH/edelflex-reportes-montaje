@@ -29,10 +29,10 @@ export default function DraftsPage() {
             <div key={d.key} className="rounded-xl border bg-card p-4 shadow-sm">
               <div className="font-semibold text-primary">{d.projectLabel}</div>
               <div className="text-xs text-muted-foreground">
-                {d.partId ? "Edición de una carga" : "Reporte nuevo"}{d.date ? ` del ${d.date.split("-").reverse().join("/")}` : ""} · guardado {new Date(d.savedAt).toLocaleString("es-AR")}
+                {d.dayId ? "Edición del reporte" : d.partId ? "Edición de una carga" : "Reporte nuevo"}{d.date ? ` del ${d.date.split("-").reverse().join("/")}` : ""} · guardado {new Date(d.savedAt).toLocaleString("es-AR")}
               </div>
               <div className="mt-3 flex gap-2">
-                <Link className="flex-1" to={d.partId ? `/cargas/${d.partId}/editar` : `/proyectos/${d.projectId}/reportes/nuevo`}>
+                <Link className="flex-1" to={d.dayId ? `/reportes/${d.dayId}/editar` : d.partId ? `/cargas/${d.partId}/editar` : `/proyectos/${d.projectId}/reportes/nuevo`}>
                   <Button className="w-full">Continuar</Button>
                 </Link>
                 <Button

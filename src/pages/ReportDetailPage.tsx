@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CalendarClock, CheckCircle2, Circle, Download, Mail, PenLine, Pencil, Plus, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Circle, Download, Mail, PenLine, Pencil, Plus, Wrench } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { AnswerView } from "@/components/DynamicField";
 import { ProgressOverlay } from "@/components/ProgressOverlay";
-import { Button, Card, Input, Modal, Spinner } from "@/components/ui";
+import { Button, Card, Spinner } from "@/components/ui";
 import { loadFields } from "@/lib/config";
-import { buildDayPdf, deletePart, loadDayBundle, moveSection, pdfFileName, publishDay, type DayBundle, type SaveProgress } from "@/lib/reports";
+import { buildDayPdf, loadDayBundle, pdfFileName, publishDay, type DayBundle, type SaveProgress } from "@/lib/reports";
 import { useAuth } from "@/lib/auth";
-import { CONFORMITY_OPTIONS, MONTAJES, hasSignatures, montajeLabel, type FormField, type ReportPart, type ReportSection } from "@/lib/types";
+import { CONFORMITY_OPTIONS, MONTAJES, hasSignatures, montajeLabel, type FormField, type ReportPart } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { EmailBadge } from "./ProjectDetailPage";
 
@@ -22,9 +22,6 @@ export default function ReportDetailPage() {
   const [b, setB] = useState<DayBundle | null>(null);
   const [fields, setFields] = useState<FormField[]>([]);
   const [progress, setProgress] = useState<SaveProgress | null>(null);
-  const [toDelete, setToDelete] = useState<ReportPart | null>(null);
-  const [toMove, setToMove] = useState<ReportSection | null>(null);
-  const [moveDate, setMoveDate] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -68,41 +65,7 @@ export default function ReportDetailPage() {
     void load();
   };
 
-  const doDelete = async () => {
-    if (!b || !toDelete) return;
-    const part = toDelete;
-    setToDelete(null);
-    setProgress({ label: "Eliminando" });
-    try {
-      const r = await deletePart(part, b.sections.filter((s) => s.part_id === part.id), fields, setProgress);
-      toast.success(r.dayVoided ? `Carga eliminada: ${b.day.report_number} quedó anulado` : "Carga eliminada");
-      if (!r.mailOk) toast.warning("No se pudo enviar el mail de aviso. Podés reenviarlo desde el reporte.");
-      void load();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setProgress(null);
-    }
-  };
 
-  const doMove = async () => {
-    if (!b || !toMove) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(moveDate)) return toast.error("Elegí la fecha");
-    if (moveDate === b.day.report_date) return toast.error("Elegí una fecha distinta a la actual");
-    const sec = toMove;
-    setToMove(null);
-    setProgress({ label: "Moviendo" });
-    try {
-      const r = await moveSection(sec, moveDate, user?.full_name ?? "", setProgress);
-      toast.success(`${montajeLabel(sec.montaje)} movido a ${r.reportNumber}`);
-      if (!r.mailsOk) toast.warning("No se pudo enviar algún mail de aviso. Podés reenviarlo desde el reporte.");
-      navigate(`/reportes/${r.dayId}`, { replace: true });
-    } catch (e) {
-      toast.error((e as Error).message, { duration: 10000 });
-    } finally {
-      setProgress(null);
-    }
-  };
 
   if (!b)
     return (
@@ -174,6 +137,13 @@ export default function ReportDetailPage() {
             </Button>
           </div>
           )}
+          {day.status !== "anulado" && parts.some(canEdit) && (
+            <Link to={`/reportes/${day.id}/editar`} className="mt-2 block">
+              <Button variant="outline" className="w-full">
+                <Pencil className="h-4 w-4" /> Editar reporte
+              </Button>
+            </Link>
+          )}
           {free.length > 0 && project.status === "activo" && (
             <Link to={`/proyectos/${project.id}/reportes/nuevo?fecha=${day.report_date}`} className="mt-2 block">
               <Button variant="outline" className="w-full border-dashed">
@@ -188,22 +158,6 @@ export default function ReportDetailPage() {
             <div className="flex items-center gap-2">
               <Wrench className="h-5 w-5 text-primary" />
               <h2 className="text-lg font-semibold text-primary">{montajeLabel(s.montaje)}</h2>
-              {(() => {
-                const p = partOf(s.part_id);
-                return p && canEdit(p) ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="ml-auto"
-                    onClick={() => {
-                      setMoveDate("");
-                      setToMove(s);
-                    }}
-                  >
-                    <CalendarClock className="h-4 w-4" /> Mover de fecha
-                  </Button>
-                ) : null;
-              })()}
             </div>
             {fields.map((f) => {
               const v = s.data[f.field_key];
@@ -234,18 +188,6 @@ export default function ReportDetailPage() {
                     {new Date(p.created_at).toLocaleString("es-AR")}
                   </div>
                 </div>
-                {canEdit(p) && (
-                  <div className="flex shrink-0 gap-1">
-                    <Link to={`/cargas/${p.id}/editar`}>
-                      <Button size="icon" variant="outline" aria-label="Editar carga">
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </Link>
-                    <Button size="icon" variant="outline" className="text-destructive" aria-label="Eliminar carga" onClick={() => setToDelete(p)}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                )}
               </div>
               {hasSignatures(p) ? (
                 <div className="mt-3 space-y-3 border-t pt-3">
@@ -283,48 +225,6 @@ export default function ReportDetailPage() {
         })}
       </main>
 
-      <Modal
-        open={!!toDelete}
-        onClose={() => setToDelete(null)}
-        title="¿Eliminar esta carga?"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setToDelete(null)}>
-              Cancelar
-            </Button>
-            <Button variant="destructive" onClick={doDelete}>
-              Eliminar
-            </Button>
-          </>
-        }
-      >
-        <p className="text-sm text-muted-foreground">
-          Se eliminan sus montajes ({toDelete ? sections.filter((s) => s.part_id === toDelete.id).map((s) => montajeLabel(s.montaje)).join(", ") : ""}), fotos y
-          firmas. {parts.length === 1 ? `Es la única carga del día: ${day.report_number} queda anulado (su número no se reutiliza).` : "El resto del reporte del día se mantiene."} Se avisa por mail.
-        </p>
-      </Modal>
-      <Modal
-        open={!!toMove}
-        onClose={() => setToMove(null)}
-        title={`Mover ${toMove ? montajeLabel(toMove.montaje) : ""} a otra fecha`}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setToMove(null)}>
-              Cancelar
-            </Button>
-            <Button onClick={doMove}>Mover</Button>
-          </>
-        }
-      >
-        <p className="text-sm text-muted-foreground">
-          Se mueve con sus textos y fotos al reporte de esa fecha (se crea si no existe).
-          {toMove && sections.filter((x) => x.part_id === toMove.part_id).length > 1
-            ? " La conformidad y las firmas quedan en este reporte, con el resto de la carga."
-            : " Es el único montaje de su carga: se mueve la carga entera, con su conformidad y firmas."}{" "}
-          Se avisa por mail en los dos reportes.
-        </p>
-        <Input type="date" value={moveDate} onChange={(e) => setMoveDate(e.target.value)} />
-      </Modal>
       <ProgressOverlay progress={progress} />
     </>
   );

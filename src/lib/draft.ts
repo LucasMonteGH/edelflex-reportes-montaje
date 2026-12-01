@@ -30,6 +30,8 @@ export type ReportDraft = {
   key: string;
   projectId: string;
   partId?: string;
+  /** Borrador de la edición de un reporte del día. */
+  dayId?: string;
   projectLabel: string;
   date: string;
   sections: { key: string; montaje: string; answers: Record<string, unknown> }[];

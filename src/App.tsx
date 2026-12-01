@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { refreshSession, useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { supabaseConfigured } from "@/lib/supabase";
 import { LoginScreen } from "@/components/LoginScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -10,6 +11,7 @@ import ProjectFormPage from "@/pages/ProjectFormPage";
 import ProjectDetailPage from "@/pages/ProjectDetailPage";
 import ReportFormPage from "@/pages/ReportFormPage";
 import ReportDetailPage from "@/pages/ReportDetailPage";
+import DayEditPage from "@/pages/DayEditPage";
 import DraftsPage from "@/pages/DraftsPage";
 import SettingsPage from "@/pages/SettingsPage";
 
@@ -49,7 +51,8 @@ export default function App() {
             <Route path="/proyectos/:pid/editar" element={<ProjectFormPage />} />
             <Route path="/proyectos/:pid/reportes/nuevo" element={<ReportFormPage />} />
             <Route path="/reportes/:rid" element={<ReportDetailPage />} />
-            <Route path="/cargas/:partId/editar" element={<ReportFormPage />} />
+            <Route path="/reportes/:rid/editar" element={<DayEditPage />} />
+            <Route path="/cargas/:partId/editar" element={<PartEditRedirect />} />
             <Route path="/borradores" element={<DraftsPage />} />
             <Route path="/ajustes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/proyectos" replace />} />
@@ -60,4 +63,19 @@ export default function App() {
       <Toaster position="top-center" richColors closeButton offset={72} mobileOffset={{ top: 72, left: 12, right: 12 }} />
     </>
   );
+}
+
+/** Enlaces viejos a "editar carga": ahora se edita el reporte del día completo. */
+function PartEditRedirect() {
+  const { partId } = useParams();
+  const navigate = useNavigate();
+  useEffect(() => {
+    supabase
+      .from("report_parts")
+      .select("day_id")
+      .eq("id", partId!)
+      .maybeSingle()
+      .then(({ data }) => navigate(data ? `/reportes/${data.day_id}/editar` : "/proyectos", { replace: true }));
+  }, [partId, navigate]);
+  return null;
 }

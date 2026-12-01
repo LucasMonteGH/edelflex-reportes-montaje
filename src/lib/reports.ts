@@ -349,12 +349,8 @@ export async function moveSection(section: ReportSection, date: string, userName
  * Borra una carga: sus fotos y firmas, y la carga. Si el día queda vacío se
  * anula; si no, se regenera el PDF. En ambos casos se avisa por mail.
  */
-export async function deletePart(
-  part: ReportPart,
-  partSections: ReportSection[],
-  fields: FormField[],
-  onProgress?: (p: SaveProgress) => void,
-): Promise<{ dayVoided: boolean; mailOk: boolean }> {
+/** Borra una carga (fotos, firmas y registro) sin mandar mail. */
+async function deletePartRaw(part: ReportPart, partSections: ReportSection[], fields: FormField[]) {
   const files = [...photoPaths(partSections, imageFields(fields))];
   for (const u of [part.client_signature_url, part.edelflex_signature_url]) {
     const p = pathFromUrl(u);
@@ -363,7 +359,16 @@ export async function deletePart(
   const { data, error } = await supabase.rpc("rdm_delete_part", { p_part_id: part.id });
   if (error) throw error;
   if (files.length) await supabase.storage.from(BUCKET).remove(files).catch(() => {});
-  const r = data as { day_id: string; day_voided: boolean };
+  return data as { day_id: string; day_voided: boolean };
+}
+
+export async function deletePart(
+  part: ReportPart,
+  partSections: ReportSection[],
+  fields: FormField[],
+  onProgress?: (p: SaveProgress) => void,
+): Promise<{ dayVoided: boolean; mailOk: boolean }> {
+  const r = await deletePartRaw(part, partSections, fields);
   const labels = partSections.map((s) => montajeLabel(s.montaje)).join(" y ");
   const { data: day } = await supabase.from("daily_reports").select("report_number").eq("id", r.day_id).single();
   const res = await publishDay(
@@ -373,6 +378,107 @@ export async function deletePart(
     r.day_voided ? `${day?.report_number ?? "El reporte"} quedó sin montajes y se anuló (se eliminó ${labels}).` : `Se eliminó ${labels}.`,
   );
   return { dayVoided: r.day_voided, mailOk: res.ok };
+}
+
+/** Un montaje en la edición del reporte del día. */
+export type EditSection = {
+  id: string;
+  partId: string;
+  montaje: Montaje;
+  answers: Answers;
+  /** Fecha elegida para este montaje (si cambia, se mueve a ese día). */
+  date: string;
+  removed: boolean;
+};
+
+/**
+ * Guarda la edición completa de un reporte del día: contenido, firmas,
+ * montajes quitados y montajes que cambian de fecha. Manda UN mail por cada
+ * reporte afectado con el resumen de cambios.
+ */
+export async function saveDayEdit(opts: {
+  bundle: DayBundle;
+  sections: EditSection[];
+  closures: Record<string, Closure>;
+  editablePartIds: string[];
+  fields: FormField[];
+  userName: string;
+  onProgress?: (p: SaveProgress) => void;
+}): Promise<{ goToDayId: string; mailsOk: boolean; changed: boolean }> {
+  const { bundle, fields, onProgress } = opts;
+  const { day, project } = bundle;
+  const notes = new Map<string, string[]>();
+  const added = new Map<string, Montaje[]>();
+  const note = (dayId: string, t: string) => notes.set(dayId, [...(notes.get(dayId) ?? []), t]);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  let firstTarget: string | null = null;
+
+  for (const partId of opts.editablePartIds) {
+    const part = bundle.parts.find((p) => p.id === partId);
+    if (!part) continue;
+    const before = bundle.sections.filter((s) => s.part_id === partId);
+    const mine = opts.sections.filter((s) => s.partId === partId);
+    const keep = mine.filter((s) => !s.removed);
+    const removed = mine.filter((s) => s.removed);
+    const c = opts.closures[partId]!;
+    const closureBefore = {
+      conformity: part.conformity, client_comment: part.client_comment ?? "", client_signature: part.client_signature_url,
+      client_signature_name: part.client_signature_name ?? "", edelflex_signature: part.edelflex_signature_url,
+      edelflex_signature_name: part.edelflex_signature_name ?? "",
+    };
+    const contentChanged =
+      removed.length > 0 ||
+      !same(closureBefore, c) ||
+      keep.some((s) => {
+        const b = before.find((x) => x.id === s.id);
+        return !b || b.montaje !== s.montaje || !same(b.data, s.answers);
+      });
+
+    if (!keep.length) {
+      onProgress?.({ label: "Quitando montajes" });
+      await deletePartRaw(part, before, fields);
+      note(day.id, `Se quitó ${removed.map((s) => montajeLabel(s.montaje)).join(" y ")}.`);
+      continue;
+    }
+    if (contentChanged) {
+      await savePart({
+        project, date: day.report_date, existing: part, existingSections: before,
+        sections: keep.map((s) => ({ key: s.id, montaje: s.montaje, answers: s.answers })),
+        closure: c, fields, userName: opts.userName, onProgress,
+      });
+      const upd = keep.filter((s) => s.date === day.report_date).map((s) => montajeLabel(s.montaje));
+      if (upd.length) note(day.id, `Se actualizó ${upd.join(" y ")}.`);
+      if (removed.length) note(day.id, `Se quitó ${removed.map((s) => montajeLabel(s.montaje)).join(" y ")}.`);
+    }
+    // Cambios de fecha: cada montaje se mueve al reporte de su nueva fecha.
+    for (const s of keep.filter((x) => x.date !== day.report_date)) {
+      onProgress?.({ label: `Moviendo ${montajeLabel(s.montaje)}` });
+      const { data: cur } = await supabase.from("report_sections").select("id").eq("part_id", partId).eq("montaje", s.montaje).maybeSingle();
+      let secId = cur?.id as string | undefined;
+      if (!secId) {
+        // Si en el paso anterior la carga entera ya se movió con otro montaje, buscarlo por carga.
+        const { data: alt } = await supabase.from("report_sections").select("id").eq("montaje", s.montaje).eq("day_id", day.id).maybeSingle();
+        secId = alt?.id as string | undefined;
+      }
+      if (!secId) throw new Error(`No se encontró ${montajeLabel(s.montaje)} para moverlo`);
+      const { data, error } = await supabase.rpc("rdm_move_section", { p_section_id: secId, p_date: s.date, p_user: opts.userName });
+      if (error) throw new Error(friendlyError(error));
+      const r = data as { day_id: string; report_number: string };
+      note(r.day_id, `Se sumó ${montajeLabel(s.montaje)}, movido desde ${day.report_number} (${fmt(day.report_date)}).`);
+      added.set(r.day_id, [...(added.get(r.day_id) ?? []), s.montaje]);
+      note(day.id, `Se movió ${montajeLabel(s.montaje)} a ${r.report_number} (${fmt(s.date)}).`);
+      firstTarget ??= r.day_id;
+    }
+  }
+
+  if (!notes.size) return { goToDayId: day.id, mailsOk: true, changed: false };
+  let mailsOk = true;
+  for (const [dayId, list] of notes) {
+    const res = await publishDay(dayId, added.get(dayId) ?? [], onProgress, list.join(" "));
+    mailsOk &&= res.ok;
+  }
+  const { data: after } = await supabase.from("daily_reports").select("status").eq("id", day.id).single();
+  return { goToDayId: after?.status === "anulado" && firstTarget ? firstTarget : day.id, mailsOk, changed: true };
 }
 
 export async function deleteProject(projectId: string) {
