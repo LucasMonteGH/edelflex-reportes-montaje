@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { DynamicField } from "@/components/DynamicField";
 import { Field } from "@/components/Controls";
@@ -10,7 +10,7 @@ import { SignaturePad } from "@/components/SignaturePad";
 import { Button, Card, Input, Spinner, Textarea } from "@/components/ui";
 import { loadFields, validate } from "@/lib/config";
 import { clearDraft, editDraftKey, loadDraft, newDraftKey, saveDraft, type ReportDraft } from "@/lib/draft";
-import { publishDay, savePart, takenMontajes, type Closure, type SaveProgress, type SectionDraft } from "@/lib/reports";
+import { publishAfterSave, savePart, takenMontajes, type Closure, type SaveProgress, type SectionDraft } from "@/lib/reports";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import {
@@ -44,6 +44,8 @@ export default function ReportFormPage() {
   const { user, admin } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [existing, setExisting] = useState<ReportPart | null>(null);
+  const [existingSections, setExistingSections] = useState<ReportSection[]>([]);
+  const [original, setOriginal] = useState<{ date: string; number: string } | null>(null);
   const [fields, setFields] = useState<FormField[] | null>(null);
   const [date, setDate] = useState(params.get("fecha") || todayISO());
   const [sections, setSections] = useState<SectionDraft[]>([newSection()]);
@@ -75,12 +77,13 @@ export default function ReportFormPage() {
             return;
           }
           const [{ data: day }, { data: secs }] = await Promise.all([
-            supabase.from("daily_reports").select("project_id, report_date").eq("id", part.day_id).single(),
+            supabase.from("daily_reports").select("project_id, report_date, report_number").eq("id", part.day_id).single(),
             supabase.from("report_sections").select("*").eq("part_id", part.id),
           ]);
           projectId = day!.project_id;
           partDate = day!.report_date;
           partSections = (secs ?? []) as ReportSection[];
+          setOriginal({ date: day!.report_date, number: day!.report_number });
         }
         const [{ data: p, error: pErr }, all] = await Promise.all([
           supabase.from("projects").select("*").eq("id", projectId!).single(),
@@ -96,6 +99,7 @@ export default function ReportFormPage() {
         }
         setProject(proj);
         setExisting(part);
+        setExistingSections(partSections);
         setFields(all.filter((f) => f.active || partSections.some((s) => s.data[f.field_key] != null)));
 
         let secs: SectionDraft[] = [newSection()];
@@ -120,7 +124,7 @@ export default function ReportFormPage() {
         if (dr && Array.isArray(dr.sections)) {
           secs = dr.sections.map((s) => ({ ...s, montaje: s.montaje as Montaje | "" }));
           c = { ...c, ...(dr.closure as Partial<Closure>) };
-          if (!part && dr.date) d = dr.date;
+          if (dr.date) d = dr.date;
           toast.info("Se restauró un borrador guardado");
         }
         setSections(secs.length ? secs : [newSection()]);
@@ -227,6 +231,7 @@ export default function ReportFormPage() {
         project,
         date,
         existing,
+        existingSections,
         sections,
         closure,
         fields,
@@ -235,13 +240,17 @@ export default function ReportFormPage() {
       });
       await clearDraft(draftKey.current);
       const montajes = sections.map((s) => s.montaje as Montaje);
-      const res = await publishDay(saved.dayId, montajes, setProgress);
+      const { main, old } = await publishAfterSave(saved, montajes, !!existing, date, setProgress);
       setProgress(null);
-      if (res.ok) {
-        toast.success(`${saved.reportNumber} guardado y enviado por mail`);
-        if (res.ccDropped?.length) toast.warning(`No se pudo copiar a: ${res.ccDropped.join(", ")}`);
+      const mailsOk = main.ok && (!old || old.ok);
+      const what = saved.moved
+        ? `Carga movida de ${saved.oldReportNumber} a ${saved.reportNumber}${saved.oldDayVoided ? ` (${saved.oldReportNumber} quedó anulado)` : ""}`
+        : `${saved.reportNumber} guardado`;
+      if (mailsOk) {
+        toast.success(`${what} y enviado por mail`);
+        if (main.ccDropped?.length) toast.warning(`No se pudo copiar a: ${main.ccDropped.join(", ")}`);
       } else {
-        toast.warning(`${saved.reportNumber} guardado, pero el mail falló: ${res.error}. Podés reenviarlo desde el reporte.`, { duration: 10000 });
+        toast.warning(`${what}, pero el mail falló: ${main.error ?? old?.error}. Podés reenviarlo desde el reporte.`, { duration: 10000 });
       }
       navigate(`/reportes/${saved.dayId}`, { replace: true });
     } catch (e) {
@@ -291,16 +300,19 @@ export default function ReportFormPage() {
         {/* Fecha y estado del día */}
         <Card className="space-y-3">
           <div id="f-_date">
-            <Field label="Fecha" required error={errors._date} help={existing ? "La fecha de una carga ya guardada no se puede cambiar." : null}>
-              {existing ? (
-                <div className="flex h-12 items-center gap-2 rounded-md border bg-muted px-3 text-base">
-                  <CalendarDays className="h-4 w-4 text-muted-foreground" /> {formatDate(date)}
-                </div>
-              ) : (
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              )}
+            <Field label="Fecha" required error={errors._date}>
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           </div>
+          {original && date !== original.date && (
+            <div className="flex gap-2 rounded-lg border border-warning bg-warning/15 p-3 text-sm">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-foreground" />
+              <div>
+                Al guardar, esta carga se <strong>mueve</strong> de {original.number} ({formatDate(original.date)}) al reporte del{" "}
+                {formatDate(date)}. Se avisa por mail en los dos reportes.
+              </div>
+            </div>
+          )}
           {taken.size > 0 && (
             <div className="flex gap-2 rounded-lg bg-secondary p-3 text-sm">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

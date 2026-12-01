@@ -24,6 +24,24 @@ App web (mobile-first) para cargar **reportes diarios de montaje** de proyectos.
 
 Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga.
 
+### Edición
+
+| Acción | Resultado | Mails |
+|---|---|---|
+| Editar contenido de una carga (textos, fotos, operarios, firmas, agregar/quitar montajes) | Mismo RDM, PDF regenerado | 1: "Se actualizó la carga…" |
+| Cambiar la **fecha** de una carga | La carga entera pasa al RDM de esa fecha (se crea si no existe) | 2: RDM nuevo "Se sumó… movido desde…" y RDM viejo "Se quitó… se movió a…" |
+| **Mover de fecha** un solo montaje (botón en el reporte del día) | Pasa con sus textos y fotos; la firma queda con la carga original. Si era el único montaje de su carga, se mueve la carga entera (con su firma) | 2, como arriba |
+| **Eliminar** una carga | Se borran sus fotos y firmas | 1: "Se eliminó…" |
+
+- Un RDM que se queda sin cargas **se anula** (no se borra): queda en la lista como "Anulado", su número
+  no se reutiliza y el mail avisa "ANULADO". Si después se carga algo en ese proyecto y fecha, el mismo RDM
+  se reactiva.
+- Nunca se puede mover un montaje a un día que ya lo tiene (lo bloquea la base).
+- Numeración compartida entre proyectos y correlativa (`rdm_counter`): nunca retrocede, ni siquiera si se
+  borra un proyecto entero.
+
+
+
 ### Ajustes (solo administradores)
 - Usuarios (crear, rol, habilitar, cambiar contraseña, eliminar)
 - Personal Edelflex (opciones de "Tareas realizadas por")

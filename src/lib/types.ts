@@ -59,6 +59,9 @@ export type DailyReport = {
   project_id: string;
   report_number: string;
   report_date: string;
+  /** anulado = se quedó sin cargas (se movieron o borraron); el número no se reutiliza. */
+  status: "activo" | "anulado";
+  void_reason: string | null;
   pdf_url: string | null;
   email_status: "pendiente" | "enviado" | "error";
   email_sent_at: string | null;

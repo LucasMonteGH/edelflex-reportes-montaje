@@ -1,6 +1,6 @@
 import { BUCKET, supabase } from "./supabase";
 import { loadFields, loadSettings } from "./config";
-import { countLocalPhotos, dataUrlToBlob, listFolder, removeFolder, uploadBlob, uploadPhotos } from "./images";
+import { countLocalPhotos, dataUrlToBlob, removeFolder, uploadBlob, uploadPhotos } from "./images";
 import { generateRdmPdf } from "./pdf";
 import type {
   Answers,
@@ -30,15 +30,33 @@ export type SectionDraft = { key: string; montaje: Montaje | ""; answers: Answer
 
 export type SaveProgress = { label: string; current?: number; total?: number };
 
-// rdm/{proyecto}/{fecha}/{carga}/fotos|firmas … y el PDF del día en rdm/{proyecto}/{fecha}/
-const dayFolder = (projectId: string, date: string) => `rdm/${projectId}/${date}`;
-const partFolder = (projectId: string, date: string, partId: string) => `${dayFolder(projectId, date)}/${partId}`;
+// Archivos por carga, sin depender de la fecha (una carga o un montaje se puede mover de día):
+//   rdm/{proyecto}/cargas/{carga}/fotos|firmas/…   y el PDF del día en rdm/{proyecto}/pdf/RDM-00001.pdf
+const partFolder = (projectId: string, partId: string) => `rdm/${projectId}/cargas/${partId}`;
+const pdfPath = (projectId: string, reportNumber: string) => `rdm/${projectId}/pdf/${reportNumber}.pdf`;
+
+/** Rutas de storage a partir de una URL pública del bucket. */
+function pathFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const m = /\/storage\/v1\/object\/public\/rdm-files\/([^?]+)/.exec(url);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+function photoPaths(sections: { data: Answers }[], imgs: FormField[]): Set<string> {
+  const out = new Set<string>();
+  for (const s of sections)
+    for (const f of imgs) {
+      const v = s.data[f.field_key];
+      if (Array.isArray(v)) (v as Photo[]).forEach((p) => p.path && out.add(p.path));
+    }
+  return out;
+}
 
 /** Error de la base traducido a un mensaje para el usuario. */
 export function friendlyError(e: unknown): string {
   const msg = (e as { message?: string })?.message ?? String(e);
   const dup = /MONTAJE_DUPLICADO:(\w+)/.exec(msg);
-  if (dup) return `${montajeLabel(dup[1]!)} ya fue cargado para ese día (desde otro dispositivo o en otra carga). Elegí otro montaje o editá el existente.`;
+  if (dup) return `${montajeLabel(dup[1]!)} ya fue cargado para ese día (desde otro dispositivo o en otra carga). Elegí otro montaje u otra fecha, o editá el existente.`;
+  if (msg.includes("MISMA_FECHA")) return "Elegí una fecha distinta a la actual.";
   if (msg.includes("SIN_MONTAJES")) return "Cargá al menos un montaje.";
   return msg;
 }
@@ -71,19 +89,32 @@ function cleanAnswers(a: Answers): Answers {
  * todo junto en la base con rdm_save_part (una sola transacción que impide
  * montajes repetidos en el mismo día).
  */
+export type SaveResult = {
+  dayId: string;
+  reportNumber: string;
+  partId: string;
+  moved: boolean;
+  oldDayId: string | null;
+  oldReportNumber: string | null;
+  oldDate: string | null;
+  oldDayVoided: boolean;
+};
+
 export async function savePart(opts: {
   project: Project;
   date: string;
   existing?: ReportPart | null;
+  /** Montajes de la carga tal como estaban antes de editar (para borrar fotos quitadas). */
+  existingSections?: ReportSection[];
   sections: SectionDraft[];
   closure: Closure;
   fields: FormField[];
   userName: string;
   onProgress?: (p: SaveProgress) => void;
-}): Promise<{ dayId: string; reportNumber: string; partId: string }> {
+}): Promise<SaveResult> {
   const { project, date, existing, closure, fields, onProgress } = opts;
   const partId = existing?.id ?? crypto.randomUUID();
-  const folder = partFolder(project.id, date, partId);
+  const folder = partFolder(project.id, partId);
   const imgs = imageFields(fields);
 
   const total = opts.sections.reduce((n, s) => n + imgs.reduce((m, f) => m + countLocalPhotos(s.answers[f.field_key]), 0), 0);
@@ -129,25 +160,20 @@ export async function savePart(opts: {
     if (!existing) await removeFolder(folder).catch(() => {});
     throw new Error(friendlyError(error));
   }
-  if (existing) await removeUnusedFiles(sections, imgs, folder);
-  const r = data as { day_id: string; report_number: string };
-  return { dayId: r.day_id, reportNumber: r.report_number, partId };
-}
-
-/** Al editar: borra del almacenamiento las fotos que se sacaron de la carga. */
-async function removeUnusedFiles(sections: { data: Answers }[], imgs: FormField[], folder: string) {
-  try {
-    const used = new Set<string>();
-    for (const s of sections)
-      for (const f of imgs) {
-        const v = s.data[f.field_key];
-        if (Array.isArray(v)) (v as Photo[]).forEach((p) => p.path && used.add(p.path));
-      }
-    const stale = (await listFolder(`${folder}/fotos`)).filter((p) => !used.has(p));
-    if (stale.length) await supabase.storage.from(BUCKET).remove(stale);
-  } catch (e) {
-    console.warn("[removeUnusedFiles]", e); // no bloquea el guardado
+  // Al editar: borrar solo las fotos que ESTA carga tenía y ya no tiene. (No se borra por
+  // carpeta: un montaje movido a otra fecha puede seguir usando fotos guardadas acá.)
+  if (existing && opts.existingSections) {
+    const stale = [...photoPaths(opts.existingSections, imgs)].filter((p) => !photoPaths(sections, imgs).has(p));
+    if (stale.length) await supabase.storage.from(BUCKET).remove(stale).catch(() => {});
   }
+  const r = data as {
+    day_id: string; report_number: string; moved: boolean;
+    old_day_id: string | null; old_report_number: string | null; old_date: string | null; old_day_voided: boolean;
+  };
+  return {
+    dayId: r.day_id, reportNumber: r.report_number, partId, moved: !!r.moved,
+    oldDayId: r.old_day_id, oldReportNumber: r.old_report_number, oldDate: r.old_date, oldDayVoided: !!r.old_day_voided,
+  };
 }
 
 export type DayBundle = {
@@ -212,28 +238,30 @@ export async function buildDayPdf(b: DayBundle): Promise<Blob> {
 
 /**
  * Genera el PDF del día con TODAS las cargas hasta ahora, lo sube y manda
- * el mail. `newMontajes` = lo que agregó esta carga (para el asunto).
+ * el mail. `newMontajes` = lo que agregó esta acción; `note` = aviso que
+ * encabeza el mail (actualización, montaje movido, carga eliminada…).
+ * Si el día quedó anulado, se manda el aviso de anulación sin PDF.
  */
 export async function publishDay(
   dayId: string,
   newMontajes: Montaje[],
   onProgress?: (p: SaveProgress) => void,
+  note?: string,
 ): Promise<{ ok: boolean; error?: string; ccDropped?: string[] }> {
   try {
-    onProgress?.({ label: "Generando PDF del día" });
     const bundle = await loadDayBundle(dayId);
-    const blob = await buildDayPdf(bundle);
-    const url = await uploadBlob(
-      `${dayFolder(bundle.project.id, bundle.day.report_date)}/${bundle.day.report_number}.pdf`,
-      blob,
-      "application/pdf",
-    );
-    const pdfUrl = `${url}?v=${Date.now()}`;
-    await supabase.from("daily_reports").update({ pdf_url: pdfUrl }).eq("id", dayId);
+    let pdfUrl: string | null = null;
+    if (bundle.day.status !== "anulado") {
+      onProgress?.({ label: `Generando PDF de ${bundle.day.report_number}` });
+      const blob = await buildDayPdf(bundle);
+      const url = await uploadBlob(pdfPath(bundle.project.id, bundle.day.report_number), blob, "application/pdf");
+      pdfUrl = `${url}?v=${Date.now()}`;
+      await supabase.from("daily_reports").update({ pdf_url: pdfUrl }).eq("id", dayId);
+    }
 
-    onProgress?.({ label: "Enviando mail" });
+    onProgress?.({ label: `Enviando mail de ${bundle.day.report_number}` });
     const { data, error } = await supabase.functions.invoke("send-rdm-email", {
-      body: { dayId, pdfUrl, newMontajes, appUrl: window.location.origin },
+      body: { dayId, pdfUrl, newMontajes, note: note ?? null, appUrl: window.location.origin },
     });
     if (error) {
       let msg = error.message || "Error enviando el mail";
@@ -267,24 +295,79 @@ export async function publishDay(
   }
 }
 
-/** Borra una carga (y el día, si era la última). Regenera el PDF del día si quedan cargas. */
-export async function deletePart(part: ReportPart, project: Project, date: string): Promise<{ dayDeleted: boolean }> {
+const fmt = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
+
+/** Mails después de guardar una carga: el día actual y, si se movió, también el día viejo. */
+export async function publishAfterSave(
+  r: SaveResult,
+  montajes: Montaje[],
+  wasEdit: boolean,
+  date: string,
+  onProgress?: (p: SaveProgress) => void,
+) {
+  const labels = montajes.map(montajeLabel).join(" y ");
+  const noteNew = r.moved
+    ? `Se sumó ${labels}, movido desde ${r.oldReportNumber} (${fmt(r.oldDate)}).`
+    : wasEdit
+      ? `Se actualizó la carga de ${labels}.`
+      : undefined;
+  const main = await publishDay(r.dayId, wasEdit && !r.moved ? [] : montajes, onProgress, noteNew);
+  let old: Awaited<ReturnType<typeof publishDay>> | null = null;
+  if (r.moved && r.oldDayId) {
+    const noteOld = r.oldDayVoided
+      ? `${r.oldReportNumber} quedó sin montajes y se anuló: su contenido se movió a ${r.reportNumber} (${fmt(date)}).`
+      : `Se quitó ${labels}: se movió a ${r.reportNumber} (${fmt(date)}).`;
+    old = await publishDay(r.oldDayId, [], onProgress, noteOld);
+  }
+  return { main, old };
+}
+
+/** Mueve UN montaje a otra fecha (si era el único de su carga, se mueve la carga entera). */
+export async function moveSection(section: ReportSection, date: string, userName: string, onProgress?: (p: SaveProgress) => void) {
+  const { data, error } = await supabase.rpc("rdm_move_section", { p_section_id: section.id, p_date: date, p_user: userName });
+  if (error) throw new Error(friendlyError(error));
+  const r = data as { day_id: string; report_number: string; old_day_id: string; old_report_number: string; old_date: string; old_day_voided: boolean };
+  const label = montajeLabel(section.montaje);
+  const main = await publishDay(r.day_id, [section.montaje], onProgress, `Se sumó ${label}, movido desde ${r.old_report_number} (${fmt(r.old_date)}).`);
+  const old = await publishDay(
+    r.old_day_id,
+    [],
+    onProgress,
+    r.old_day_voided
+      ? `${r.old_report_number} quedó sin montajes y se anuló: su contenido se movió a ${r.report_number} (${fmt(date)}).`
+      : `Se quitó ${label}: se movió a ${r.report_number} (${fmt(date)}).`,
+  );
+  return { dayId: r.day_id, reportNumber: r.report_number, mailsOk: main.ok && old.ok };
+}
+
+/**
+ * Borra una carga: sus fotos y firmas, y la carga. Si el día queda vacío se
+ * anula; si no, se regenera el PDF. En ambos casos se avisa por mail.
+ */
+export async function deletePart(
+  part: ReportPart,
+  partSections: ReportSection[],
+  fields: FormField[],
+  onProgress?: (p: SaveProgress) => void,
+): Promise<{ dayVoided: boolean; mailOk: boolean }> {
+  const files = [...photoPaths(partSections, imageFields(fields))];
+  for (const u of [part.client_signature_url, part.edelflex_signature_url]) {
+    const p = pathFromUrl(u);
+    if (p) files.push(p);
+  }
   const { data, error } = await supabase.rpc("rdm_delete_part", { p_part_id: part.id });
   if (error) throw error;
-  const r = data as { day_deleted: boolean };
-  if (r.day_deleted) await removeFolder(dayFolder(project.id, date)).catch(() => {});
-  else {
-    await removeFolder(partFolder(project.id, date, part.id)).catch(() => {});
-    try {
-      const bundle = await loadDayBundle(part.day_id);
-      const blob = await buildDayPdf(bundle);
-      const url = await uploadBlob(`${dayFolder(project.id, date)}/${bundle.day.report_number}.pdf`, blob, "application/pdf");
-      await supabase.from("daily_reports").update({ pdf_url: `${url}?v=${Date.now()}`, email_status: "pendiente" }).eq("id", part.day_id);
-    } catch (e) {
-      console.warn("[deletePart] no se pudo regenerar el PDF", e);
-    }
-  }
-  return { dayDeleted: r.day_deleted };
+  if (files.length) await supabase.storage.from(BUCKET).remove(files).catch(() => {});
+  const r = data as { day_id: string; day_voided: boolean };
+  const labels = partSections.map((s) => montajeLabel(s.montaje)).join(" y ");
+  const { data: day } = await supabase.from("daily_reports").select("report_number").eq("id", r.day_id).single();
+  const res = await publishDay(
+    r.day_id,
+    [],
+    onProgress,
+    r.day_voided ? `${day?.report_number ?? "El reporte"} quedó sin montajes y se anuló (se eliminó ${labels}).` : `Se eliminó ${labels}.`,
+  );
+  return { dayVoided: r.day_voided, mailOk: res.ok };
 }
 
 export async function deleteProject(projectId: string) {

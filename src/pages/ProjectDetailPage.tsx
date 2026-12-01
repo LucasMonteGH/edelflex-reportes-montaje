@@ -151,7 +151,7 @@ export default function ProjectDetailPage() {
 
         <Card>
           <CardTitle icon={<CalendarDays className="h-5 w-5 text-primary" />}>
-            Reportes diarios {reports ? `(${reports.length})` : ""}
+            Reportes diarios {reports ? `(${reports.filter((r) => r.status !== "anulado").length})` : ""}
           </CardTitle>
           {!reports ? (
             <Spinner className="mx-auto" />
@@ -162,13 +162,17 @@ export default function ProjectDetailPage() {
               {reports.map((r) => {
                 const done = montajesByDay[r.id] ?? new Set();
                 return (
-                  <Link key={r.id} to={`/reportes/${r.id}`} className="block rounded-lg border bg-background p-3 transition-colors">
+                  <Link key={r.id} to={`/reportes/${r.id}`} className={`block rounded-lg border p-3 transition-colors ${r.status === "anulado" ? "bg-muted opacity-70" : "bg-background"}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="font-bold text-primary">{r.report_number}</div>
                         <div className="text-sm font-medium">{formatDate(r.report_date)}</div>
                       </div>
-                      <EmailBadge status={r.email_status} />
+                      {r.status === "anulado" ? (
+                        <Badge className="bg-destructive/15 text-destructive">Anulado</Badge>
+                      ) : (
+                        <EmailBadge status={r.email_status} />
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {MONTAJES.map((m) => (
