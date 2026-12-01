@@ -29,15 +29,16 @@ export async function clearDraft(id: string) {
 export type ReportDraft = {
   key: string;
   projectId: string;
-  reportId?: string;
+  partId?: string;
   projectLabel: string;
-  answers: Record<string, unknown>;
+  date: string;
+  sections: { key: string; montaje: string; answers: Record<string, unknown> }[];
   closure: Record<string, unknown>;
   savedAt: string;
 };
 
 export const newDraftKey = (projectId: string) => `new:${projectId}`;
-export const editDraftKey = (reportId: string) => `edit:${reportId}`;
+export const editDraftKey = (partId: string) => `edit:${partId}`;
 
 export async function listDrafts(): Promise<ReportDraft[]> {
   try {

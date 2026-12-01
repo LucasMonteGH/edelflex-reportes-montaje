@@ -1,6 +1,6 @@
 export type InputType =
   | "text" | "textarea" | "number" | "date" | "email" | "tel" | "yesno"
-  | "select" | "multiselect" | "people" | "blocks" | "images";
+  | "select" | "multiselect" | "people" | "images";
 
 export type FormName = "proyecto" | "reporte";
 
@@ -22,8 +22,6 @@ export type FormField = {
 /** Foto: `url` es un dataURL mientras no se subió; al guardarse tiene `path` y URL pública. */
 export type Photo = { id: string; url: string; path?: string };
 
-/** Grupo de texto + fotos (ej. "Montaje mecánico"). */
-export type Block = { id: string; title: string; text: string; photos: Photo[] };
 
 export type Answers = Record<string, unknown>;
 
@@ -45,24 +43,55 @@ export const CONFORMITY_OPTIONS: { value: Conformity; label: string; color: stri
   { value: "no_conforme", label: "No conforme", color: "#dc2626" },
 ];
 
+export type Montaje = "mecanico" | "electrico" | "pem";
+
+export const MONTAJES: { value: Montaje; label: string }[] = [
+  { value: "mecanico", label: "Montaje mecánico" },
+  { value: "electrico", label: "Montaje eléctrico" },
+  { value: "pem", label: "Puesta en marcha (PEM)" },
+];
+export const montajeLabel = (m: string) => MONTAJES.find((x) => x.value === m)?.label ?? m;
+export const montajeOrder = (m: string) => MONTAJES.findIndex((x) => x.value === m);
+
+/** El DÍA de un proyecto: un único N° RDM que junta todas las cargas. */
 export type DailyReport = {
   id: string;
   project_id: string;
   report_number: string;
   report_date: string;
-  data: Answers;
-  conformity: Conformity | null;
-  client_comment: string | null;
-  client_absent: boolean;
-  client_signature_url: string | null;
-  client_signature_name: string | null;
-  edelflex_signature_url: string | null;
-  edelflex_signature_name: string | null;
   pdf_url: string | null;
   email_status: "pendiente" | "enviado" | "error";
   email_sent_at: string | null;
   email_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Una CARGA hecha desde un dispositivo (firma y conformidad opcionales). */
+export type ReportPart = {
+  id: string;
+  day_id: string;
+  conformity: Conformity | null;
+  client_comment: string | null;
+  client_signature_url: string | null;
+  client_signature_name: string | null;
+  edelflex_signature_url: string | null;
+  edelflex_signature_name: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
 };
+
+/** Un MONTAJE de una carga, con sus respuestas (operarios, tareas, fotos, …). */
+export type ReportSection = {
+  id: string;
+  part_id: string;
+  day_id: string;
+  montaje: Montaje;
+  data: Answers;
+  created_at: string;
+  updated_at: string;
+};
+
+export const hasSignatures = (p: ReportPart) =>
+  !!(p.client_signature_url || p.edelflex_signature_url || p.conformity || p.client_comment?.trim());

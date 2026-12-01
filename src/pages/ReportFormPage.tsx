@@ -1,64 +1,86 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, ClipboardList, PenLine, Save, Send, ThumbsUp } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { DynamicField } from "@/components/DynamicField";
-import { Field, YesNoToggle } from "@/components/Controls";
+import { Field } from "@/components/Controls";
 import { ProgressOverlay } from "@/components/ProgressOverlay";
 import { SignaturePad } from "@/components/SignaturePad";
-import { Button, Card, CardTitle, Input, Spinner, Textarea } from "@/components/ui";
+import { Button, Card, Input, Spinner, Textarea } from "@/components/ui";
 import { loadFields, validate } from "@/lib/config";
 import { clearDraft, editDraftKey, loadDraft, newDraftKey, saveDraft, type ReportDraft } from "@/lib/draft";
-import { publishReport, saveReport, type Closure, type SaveProgress } from "@/lib/reports";
+import { publishDay, savePart, takenMontajes, type Closure, type SaveProgress, type SectionDraft } from "@/lib/reports";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { CONFORMITY_OPTIONS, type Answers, type DailyReport, type FormField, type Project } from "@/lib/types";
-import { cn, todayISO } from "@/lib/utils";
+import {
+  CONFORMITY_OPTIONS,
+  MONTAJES,
+  montajeLabel,
+  type FormField,
+  type Montaje,
+  type Project,
+  type ReportPart,
+  type ReportSection,
+} from "@/lib/types";
+import { cn, formatDate, todayISO } from "@/lib/utils";
 
 const emptyClosure = (): Closure => ({
   conformity: null,
   client_comment: "",
-  client_absent: false,
   client_signature: null,
   client_signature_name: "",
   edelflex_signature: null,
   edelflex_signature_name: "",
 });
+const newSection = (montaje: Montaje | "" = ""): SectionDraft => ({ key: crypto.randomUUID(), montaje, answers: {} });
+const closureHasData = (c: Closure) =>
+  !!(c.conformity || c.client_comment.trim() || c.client_signature || c.client_signature_name.trim() || c.edelflex_signature || c.edelflex_signature_name.trim());
 
 export default function ReportFormPage() {
-  const { pid, rid } = useParams();
+  const { pid, partId } = useParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user, admin } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
-  const [existing, setExisting] = useState<DailyReport | null>(null);
+  const [existing, setExisting] = useState<ReportPart | null>(null);
   const [fields, setFields] = useState<FormField[] | null>(null);
-  const [answers, setAnswers] = useState<Answers>({ fecha: todayISO() });
+  const [date, setDate] = useState(params.get("fecha") || todayISO());
+  const [sections, setSections] = useState<SectionDraft[]>([newSection()]);
   const [closure, setClosure] = useState<Closure>(emptyClosure());
+  const [sigOpen, setSigOpen] = useState(false);
+  const [taken, setTaken] = useState<Map<Montaje, string>>(new Map());
+  const [dayNumber, setDayNumber] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [ready, setReady] = useState(false);
-  const draftKey = useRef<string>("");
+  const draftKey = useRef("");
 
   // ---- carga inicial (+ borrador)
   useEffect(() => {
-    // Si el efecto se vuelve a ejecutar (o la pantalla se cierra), se ignora la carga vieja
-    // para que nunca pise lo que el usuario ya escribió.
     let cancelled = false;
     (async () => {
       try {
-        let rep: DailyReport | null = null;
+        let part: ReportPart | null = null;
+        let partSections: ReportSection[] = [];
         let projectId = pid;
-        if (rid) {
-          const { data, error } = await supabase.from("daily_reports").select("*").eq("id", rid).single();
+        let partDate = params.get("fecha") || todayISO();
+        if (partId) {
+          const { data, error } = await supabase.from("report_parts").select("*").eq("id", partId).single();
           if (error) throw error;
-          rep = data as DailyReport;
-          projectId = rep.project_id;
-          if (!admin && rep.created_by !== user?.full_name) {
-            toast.error("Solo un administrador o quien cargó el reporte puede editarlo");
-            navigate(`/reportes/${rid}`, { replace: true });
+          part = data as ReportPart;
+          if (!admin && part.created_by !== user?.full_name) {
+            toast.error("Solo un administrador o quien hizo la carga puede editarla");
+            navigate(`/reportes/${part.day_id}`, { replace: true });
             return;
           }
+          const [{ data: day }, { data: secs }] = await Promise.all([
+            supabase.from("daily_reports").select("project_id, report_date").eq("id", part.day_id).single(),
+            supabase.from("report_sections").select("*").eq("part_id", part.id),
+          ]);
+          projectId = day!.project_id;
+          partDate = day!.report_date;
+          partSections = (secs ?? []) as ReportSection[];
         }
         const [{ data: p, error: pErr }, all] = await Promise.all([
           supabase.from("projects").select("*").eq("id", projectId!).single(),
@@ -67,39 +89,44 @@ export default function ReportFormPage() {
         if (pErr) throw pErr;
         if (cancelled) return;
         const proj = p as Project;
-        if (!rep && proj.status === "cerrado") {
+        if (!part && proj.status === "cerrado") {
           toast.error("El proyecto está cerrado: no se pueden cargar reportes nuevos");
           navigate(`/proyectos/${proj.id}`, { replace: true });
           return;
         }
         setProject(proj);
-        setExisting(rep);
-        setFields(all.filter((f) => f.active || (rep && rep.data[f.field_key] != null)));
+        setExisting(part);
+        setFields(all.filter((f) => f.active || partSections.some((s) => s.data[f.field_key] != null)));
 
-        let a: Answers = { fecha: todayISO() };
+        let secs: SectionDraft[] = [newSection()];
         let c = emptyClosure();
-        if (rep) {
-          a = { ...rep.data, fecha: rep.report_date };
+        let d = partDate;
+        if (part) {
+          secs = partSections
+            .sort((a, b) => MONTAJES.findIndex((m) => m.value === a.montaje) - MONTAJES.findIndex((m) => m.value === b.montaje))
+            .map((s) => ({ key: s.id, montaje: s.montaje, answers: s.data }));
           c = {
-            conformity: rep.conformity,
-            client_comment: rep.client_comment ?? "",
-            client_absent: rep.client_absent,
-            client_signature: rep.client_signature_url,
-            client_signature_name: rep.client_signature_name ?? "",
-            edelflex_signature: rep.edelflex_signature_url,
-            edelflex_signature_name: rep.edelflex_signature_name ?? "",
+            conformity: part.conformity,
+            client_comment: part.client_comment ?? "",
+            client_signature: part.client_signature_url,
+            client_signature_name: part.client_signature_name ?? "",
+            edelflex_signature: part.edelflex_signature_url,
+            edelflex_signature_name: part.edelflex_signature_name ?? "",
           };
         }
-        draftKey.current = rep ? editDraftKey(rep.id) : newDraftKey(proj.id);
-        const d = await loadDraft<ReportDraft>(draftKey.current);
+        draftKey.current = part ? editDraftKey(part.id) : newDraftKey(proj.id);
+        const dr = await loadDraft<ReportDraft>(draftKey.current);
         if (cancelled) return;
-        if (d) {
-          a = d.answers;
-          c = { ...c, ...(d.closure as Partial<Closure>) };
+        if (dr && Array.isArray(dr.sections)) {
+          secs = dr.sections.map((s) => ({ ...s, montaje: s.montaje as Montaje | "" }));
+          c = { ...c, ...(dr.closure as Partial<Closure>) };
+          if (!part && dr.date) d = dr.date;
           toast.info("Se restauró un borrador guardado");
         }
-        setAnswers(a);
+        setSections(secs.length ? secs : [newSection()]);
         setClosure(c);
+        setSigOpen(closureHasData(c));
+        setDate(d);
         setReady(true);
       } catch (e) {
         if (!cancelled) toast.error((e as Error).message);
@@ -109,96 +136,130 @@ export default function ReportFormPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pid, rid]);
+  }, [pid, partId]);
+
+  // ---- montajes ya cargados ese día (se recalcula al cambiar la fecha)
+  const refreshTaken = useCallback(async () => {
+    if (!project || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return new Map<Montaje, string>();
+    const r = await takenMontajes(project.id, date, existing?.id);
+    setTaken(r.taken);
+    setDayNumber(r.reportNumber);
+    return r.taken;
+  }, [project, date, existing]);
+  useEffect(() => {
+    if (!ready) return;
+    void refreshTaken();
+  }, [ready, refreshTaken]);
 
   // ---- autoguardado del borrador (IndexedDB, por dispositivo)
+  const buildDraft = useCallback(
+    (): ReportDraft => ({
+      key: draftKey.current,
+      projectId: project?.id ?? "",
+      partId: existing?.id,
+      projectLabel: `${project?.data.proyecto ?? ""} · ${project?.data.cliente ?? ""}`,
+      date,
+      sections,
+      closure: closure as unknown as Record<string, unknown>,
+      savedAt: new Date().toISOString(),
+    }),
+    [project, existing, date, sections, closure],
+  );
   useEffect(() => {
     if (!ready || !project || progress) return;
-    const t = setTimeout(() => {
-      const draft: ReportDraft = {
-        key: draftKey.current,
-        projectId: project.id,
-        reportId: existing?.id,
-        projectLabel: `${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`,
-        answers,
-        closure: closure as unknown as Record<string, unknown>,
-        savedAt: new Date().toISOString(),
-      };
-      void saveDraft(draftKey.current, draft);
-    }, 600);
+    const t = setTimeout(() => void saveDraft(draftKey.current, buildDraft()), 600);
     return () => clearTimeout(t);
-  }, [answers, closure, ready, project, existing, progress]);
+  }, [ready, project, progress, buildDraft]);
 
-  const setAnswer = (k: string, v: unknown) => setAnswers((a) => ({ ...a, [k]: v }));
+  const updateSection = (key: string, patch: Partial<SectionDraft>) =>
+    setSections((ss) => ss.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+  const setAnswer = (key: string, field: string, v: unknown) =>
+    setSections((ss) => ss.map((s) => (s.key === key ? { ...s, answers: { ...s.answers, [field]: v } } : s)));
   const setC = <K extends keyof Closure>(k: K, v: Closure[K]) => setClosure((c) => ({ ...c, [k]: v }));
 
-  const validateAll = (): boolean => {
+  const used = new Set(sections.map((s) => s.montaje).filter(Boolean) as Montaje[]);
+  const freeMontajes = MONTAJES.filter((m) => !taken.has(m.value) && !used.has(m.value));
+
+  const validateAll = (takenNow: Map<Montaje, string>): boolean => {
     if (!fields) return false;
-    const errs = validate(fields.filter((f) => f.active), answers);
-    if (!closure.client_absent) {
-      if (!closure.conformity) errs._conformity = "Elegí el nivel de conformidad";
-      if (!closure.client_signature) errs._client_sig = "Falta la firma del cliente";
-      if (!closure.client_signature_name.trim()) errs._client_name = "Falta la aclaración del cliente";
+    const errs: Record<string, string> = {};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errs._date = "Elegí la fecha";
+    const seen = new Set<string>();
+    for (const s of sections) {
+      if (!s.montaje) errs[`${s.key}:_montaje`] = "Elegí el montaje";
+      else if (takenNow.has(s.montaje))
+        errs[`${s.key}:_montaje`] = `Ya fue cargado ese día${takenNow.get(s.montaje) ? ` por ${takenNow.get(s.montaje)}` : ""}`;
+      else if (seen.has(s.montaje)) errs[`${s.key}:_montaje`] = "Está repetido en esta carga";
+      if (s.montaje) seen.add(s.montaje);
+      const fe = validate(fields.filter((f) => f.active), s.answers);
+      for (const [k, v] of Object.entries(fe)) errs[`${s.key}:${k}`] = v;
     }
-    if (!closure.edelflex_signature) errs._edel_sig = "Falta la firma de Edelflex";
-    if (!closure.edelflex_signature_name.trim()) errs._edel_name = "Falta la aclaración de Edelflex";
+    // Firmas: opcionales, pero si hay firma tiene que haber aclaración y viceversa.
+    if (closure.client_signature && !closure.client_signature_name.trim()) errs._client_name = "Falta la aclaración del cliente";
+    if (!closure.client_signature && closure.client_signature_name.trim()) errs._client_sig = "Falta la firma del cliente (o borrá la aclaración)";
+    if (closure.edelflex_signature && !closure.edelflex_signature_name.trim()) errs._edel_name = "Falta la aclaración de Edelflex";
+    if (!closure.edelflex_signature && closure.edelflex_signature_name.trim()) errs._edel_sig = "Falta la firma de Edelflex (o borrá la aclaración)";
     setErrors(errs);
-    if (Object.keys(errs).length) {
-      toast.error("Faltan datos obligatorios");
-      const first = Object.keys(errs)[0];
-      document.getElementById(`f-${first}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const keys = Object.keys(errs);
+    if (keys.length) {
+      if (keys.some((k) => k.startsWith("_client") || k.startsWith("_edel"))) setSigOpen(true);
+      toast.error("Revisá los datos marcados en rojo");
+      setTimeout(() => document.getElementById(`f-${keys[0]}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
       return false;
     }
     return true;
   };
 
   const submit = async () => {
-    if (!project || !fields || !validateAll()) return;
+    if (!project || !fields) return;
+    setProgress({ label: "Verificando" });
+    let takenNow: Map<Montaje, string>;
+    try {
+      takenNow = await refreshTaken(); // otro celular pudo haber cargado algo recién
+    } catch {
+      takenNow = taken;
+    }
+    setProgress(null);
+    if (!validateAll(takenNow)) return;
     setProgress({ label: "Preparando" });
     try {
-      const saved = await saveReport({
+      const saved = await savePart({
         project,
+        date,
         existing,
-        answers,
+        sections,
         closure,
         fields,
         userName: user?.full_name ?? "",
         onProgress: setProgress,
       });
       await clearDraft(draftKey.current);
-      const res = await publishReport(saved, project, setProgress);
+      const montajes = sections.map((s) => s.montaje as Montaje);
+      const res = await publishDay(saved.dayId, montajes, setProgress);
       setProgress(null);
       if (res.ok) {
-        toast.success(`${saved.report_number} guardado y enviado por mail`);
+        toast.success(`${saved.reportNumber} guardado y enviado por mail`);
         if (res.ccDropped?.length) toast.warning(`No se pudo copiar a: ${res.ccDropped.join(", ")}`);
       } else {
-        toast.warning(`${saved.report_number} guardado, pero el mail falló: ${res.error}. Podés reenviarlo desde el reporte.`, { duration: 10000 });
+        toast.warning(`${saved.reportNumber} guardado, pero el mail falló: ${res.error}. Podés reenviarlo desde el reporte.`, { duration: 10000 });
       }
-      navigate(`/reportes/${saved.id}`, { replace: true });
+      navigate(`/reportes/${saved.dayId}`, { replace: true });
     } catch (e) {
       setProgress(null);
-      toast.error(`No se pudo guardar: ${(e as Error).message}. El borrador sigue guardado en este dispositivo.`, { duration: 10000 });
+      void refreshTaken();
+      toast.error(`No se pudo guardar: ${(e as Error).message} El borrador sigue guardado en este dispositivo.`, { duration: 12000 });
     }
   };
 
   const saveDraftNow = async () => {
-    if (!project) return;
-    await saveDraft(draftKey.current, {
-      key: draftKey.current,
-      projectId: project.id,
-      reportId: existing?.id,
-      projectLabel: `${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`,
-      answers,
-      closure: closure as unknown as Record<string, unknown>,
-      savedAt: new Date().toISOString(),
-    } satisfies ReportDraft);
+    await saveDraft(draftKey.current, buildDraft());
     toast.success("Borrador guardado en este dispositivo");
   };
 
   const discardDraft = async () => {
-    if (!window.confirm("¿Descartar los cambios no guardados de este reporte?")) return;
+    if (!window.confirm("¿Descartar los cambios no guardados?")) return;
     await clearDraft(draftKey.current);
-    navigate(existing ? `/reportes/${existing.id}` : `/proyectos/${project?.id}`, { replace: true });
+    navigate(existing ? `/reportes/${existing.day_id}` : `/proyectos/${project?.id}`, { replace: true });
   };
 
   if (!ready || !project || !fields)
@@ -209,10 +270,12 @@ export default function ReportFormPage() {
       </>
     );
 
+  const allTaken = !existing && MONTAJES.every((m) => taken.has(m.value));
+
   return (
     <>
       <AppHeader
-        title={existing ? `Editar ${existing.report_number}` : "Nuevo reporte diario"}
+        title={existing ? "Editar carga" : "Nuevo reporte diario"}
         subtitle={`${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`}
       />
       <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-4">
@@ -225,81 +288,181 @@ export default function ReportFormPage() {
           </Button>
         </div>
 
-        <Card className="space-y-5">
-          <CardTitle icon={<ClipboardList className="h-5 w-5 text-primary" />}>Reporte del día</CardTitle>
-          {fields.map((f) => (
-            <div key={f.id} id={`f-${f.field_key}`}>
-              <DynamicField field={f} value={answers[f.field_key]} error={errors[f.field_key]} onChange={(v) => setAnswer(f.field_key, v)} />
-            </div>
-          ))}
-        </Card>
-
-        <Card className="space-y-4">
-          <CardTitle icon={<ThumbsUp className="h-5 w-5 text-primary" />}>Conformidad del cliente</CardTitle>
-          <Field label="¿El cliente está presente para dar conformidad y firmar?">
-            <YesNoToggle value={!closure.client_absent} onChange={(v) => setC("client_absent", !v)} />
-          </Field>
-          {!closure.client_absent && (
-            <>
-              <div id="f-_conformity">
-                <Field label="Nivel de conformidad" required error={errors._conformity}>
-                  <div className="grid grid-cols-2 gap-2">
-                    {CONFORMITY_OPTIONS.map((o) => {
-                      const active = closure.conformity === o.value;
-                      return (
-                        <button
-                          key={o.value}
-                          type="button"
-                          onClick={() => setC("conformity", o.value)}
-                          className={cn("min-h-[52px] rounded-lg border-2 px-3 text-sm font-bold transition-all", active && "shadow")}
-                          style={{ borderColor: o.color, background: active ? o.color : "white", color: active ? "white" : o.color }}
-                        >
-                          {o.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </Field>
-              </div>
-              <Field label="¿Desea realizar algún comentario?" help="Opcional. Información extra que quiera dejar el cliente.">
-                <Textarea value={closure.client_comment} onChange={(e) => setC("client_comment", e.target.value)} />
-              </Field>
-            </>
-          )}
-        </Card>
-
-        <Card className="space-y-5">
-          <CardTitle icon={<PenLine className="h-5 w-5 text-primary" />}>Firmas</CardTitle>
-          {!closure.client_absent && (
-            <div className="space-y-2" id="f-_client_sig">
-              <Field label="Firma del cliente" required error={errors._client_sig}>
-                <SignaturePad label="Firma del cliente" value={closure.client_signature} onChange={(v) => setC("client_signature", v)} />
-              </Field>
-              <div id="f-_client_name">
-                <Field label="Aclaración del cliente" required error={errors._client_name}>
-                  <Input value={closure.client_signature_name} onChange={(e) => setC("client_signature_name", e.target.value)} placeholder="Nombre y apellido" />
-                </Field>
-              </div>
-            </div>
-          )}
-          <div className="space-y-2" id="f-_edel_sig">
-            <Field label="Firma de Edelflex" required error={errors._edel_sig}>
-              <SignaturePad label="Firma de Edelflex" value={closure.edelflex_signature} onChange={(v) => setC("edelflex_signature", v)} />
+        {/* Fecha y estado del día */}
+        <Card className="space-y-3">
+          <div id="f-_date">
+            <Field label="Fecha" required error={errors._date} help={existing ? "La fecha de una carga ya guardada no se puede cambiar." : null}>
+              {existing ? (
+                <div className="flex h-12 items-center gap-2 rounded-md border bg-muted px-3 text-base">
+                  <CalendarDays className="h-4 w-4 text-muted-foreground" /> {formatDate(date)}
+                </div>
+              ) : (
+                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              )}
             </Field>
-            <div id="f-_edel_name">
-              <Field label="Aclaración Edelflex" required error={errors._edel_name}>
-                <Input value={closure.edelflex_signature_name} onChange={(e) => setC("edelflex_signature_name", e.target.value)} placeholder="Nombre y apellido" />
+          </div>
+          {taken.size > 0 && (
+            <div className="flex gap-2 rounded-lg bg-secondary p-3 text-sm">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div>
+                <div className="font-semibold text-primary">
+                  {dayNumber} · {formatDate(date)} ya tiene cargado:
+                </div>
+                <ul className="mt-1 space-y-0.5">
+                  {[...taken.entries()].map(([m, who]) => (
+                    <li key={m}>
+                      {montajeLabel(m)}
+                      {who ? <span className="text-muted-foreground"> · por {who}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+                {!allTaken && <div className="mt-1 text-muted-foreground">Lo que cargues ahora se suma a ese mismo reporte.</div>}
+              </div>
+            </div>
+          )}
+          {allTaken && (
+            <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              Ese día ya tiene los tres montajes cargados. Elegí otra fecha o editá las cargas desde el reporte.
+            </p>
+          )}
+        </Card>
+
+        {/* Montajes de esta carga */}
+        {sections.map((s, i) => (
+          <Card key={s.key} className="space-y-5">
+            <div className="flex items-center gap-2">
+              <Wrench className="h-5 w-5 text-primary" />
+              <h2 className="text-lg font-semibold text-primary">{s.montaje ? montajeLabel(s.montaje) : `Montaje ${i + 1}`}</h2>
+              {sections.length > 1 && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="ml-auto"
+                  aria-label="Quitar este montaje"
+                  onClick={() => {
+                    const hasData = Object.values(s.answers).some((v) => (Array.isArray(v) ? v.length : v != null && String(v).trim()));
+                    if (hasData && !window.confirm("¿Quitar este montaje con todo lo cargado?")) return;
+                    setSections((ss) => ss.filter((x) => x.key !== s.key));
+                  }}
+                >
+                  <Trash2 className="h-4 w-4 text-destructive" />
+                </Button>
+              )}
+            </div>
+            <div id={`f-${s.key}:_montaje`}>
+              <Field label="Tipo de montaje" required error={errors[`${s.key}:_montaje`]}>
+                <select
+                  value={s.montaje}
+                  onChange={(e) => updateSection(s.key, { montaje: e.target.value as Montaje })}
+                  className="h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus:border-primary"
+                >
+                  <option value="">Elegí el montaje…</option>
+                  {MONTAJES.map((m) => {
+                    const byOther = taken.has(m.value);
+                    const inThis = used.has(m.value) && s.montaje !== m.value;
+                    return (
+                      <option key={m.value} value={m.value} disabled={byOther || inThis}>
+                        {m.label}
+                        {byOther ? " — ya cargado ese día" : inThis ? " — ya está en esta carga" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
               </Field>
             </div>
-          </div>
+            {fields.map((f) => (
+              <div key={f.id} id={`f-${s.key}:${f.field_key}`}>
+                <DynamicField
+                  field={f}
+                  value={s.answers[f.field_key]}
+                  error={errors[`${s.key}:${f.field_key}`]}
+                  onChange={(v) => setAnswer(s.key, f.field_key, v)}
+                />
+              </div>
+            ))}
+          </Card>
+        ))}
+
+        {freeMontajes.length > 0 && sections.every((s) => s.montaje) && (
+          <Button variant="outline" className="h-12 w-full border-dashed" onClick={() => setSections((ss) => [...ss, newSection()])}>
+            <Plus className="h-4 w-4" /> Agregar otro montaje en esta carga
+          </Button>
+        )}
+
+        {/* Conformidad y firmas: opcional y plegado */}
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setSigOpen((o) => !o)}
+            aria-expanded={sigOpen}
+            className="flex w-full items-center gap-2 p-4 text-left"
+          >
+            <PenLine className="h-5 w-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <div className="text-lg font-semibold text-primary">Conformidad y firmas</div>
+              <div className="text-xs text-muted-foreground">
+                {closureHasData(closure) ? "Con datos cargados" : "Opcional · tocá para cargar"}
+              </div>
+            </div>
+            <ChevronDown className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${sigOpen ? "rotate-180" : ""}`} />
+          </button>
+          {sigOpen && (
+            <div className="space-y-5 border-t p-4">
+              <Field label="Conformidad del cliente" help="Opcional. Tocá de nuevo para quitar la selección.">
+                <div className="grid grid-cols-2 gap-2">
+                  {CONFORMITY_OPTIONS.map((o) => {
+                    const active = closure.conformity === o.value;
+                    return (
+                      <button
+                        key={o.value}
+                        type="button"
+                        onClick={() => setC("conformity", active ? null : o.value)}
+                        className={cn("min-h-[52px] rounded-lg border-2 px-3 text-sm font-bold transition-all", active && "shadow")}
+                        style={{ borderColor: o.color, background: active ? o.color : "white", color: active ? "white" : o.color }}
+                      >
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+              <Field label="¿Desea realizar algún comentario?">
+                <Textarea value={closure.client_comment} onChange={(e) => setC("client_comment", e.target.value)} className="min-h-[80px]" />
+              </Field>
+              <div className="space-y-2">
+                <div id="f-_client_sig">
+                  <Field label="Firma del cliente" error={errors._client_sig}>
+                    <SignaturePad label="Firma del cliente" value={closure.client_signature} onChange={(v) => setC("client_signature", v)} />
+                  </Field>
+                </div>
+                <div id="f-_client_name">
+                  <Field label="Aclaración del cliente" error={errors._client_name}>
+                    <Input value={closure.client_signature_name} onChange={(e) => setC("client_signature_name", e.target.value)} placeholder="Nombre y apellido" />
+                  </Field>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div id="f-_edel_sig">
+                  <Field label="Firma de Edelflex" error={errors._edel_sig}>
+                    <SignaturePad label="Firma de Edelflex" value={closure.edelflex_signature} onChange={(v) => setC("edelflex_signature", v)} />
+                  </Field>
+                </div>
+                <div id="f-_edel_name">
+                  <Field label="Aclaración Edelflex" error={errors._edel_name}>
+                    <Input value={closure.edelflex_signature_name} onChange={(e) => setC("edelflex_signature_name", e.target.value)} placeholder="Nombre y apellido" />
+                  </Field>
+                </div>
+              </div>
+            </div>
+          )}
         </Card>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <Button variant="outline" size="lg" onClick={saveDraftNow}>
             <Save className="h-5 w-5" /> Guardar borrador
           </Button>
-          <Button size="lg" className="sm:col-span-2" onClick={submit}>
-            <Send className="h-5 w-5" /> {existing ? "Guardar cambios y reenviar" : "Guardar y enviar reporte"}
+          <Button size="lg" className="sm:col-span-2" onClick={submit} disabled={allTaken}>
+            <Send className="h-5 w-5" /> {existing ? "Guardar cambios y reenviar" : "Guardar y enviar"}
           </Button>
         </div>
       </main>

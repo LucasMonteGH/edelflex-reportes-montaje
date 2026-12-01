@@ -49,7 +49,7 @@ export default function App() {
             <Route path="/proyectos/:pid/editar" element={<ProjectFormPage />} />
             <Route path="/proyectos/:pid/reportes/nuevo" element={<ReportFormPage />} />
             <Route path="/reportes/:rid" element={<ReportDetailPage />} />
-            <Route path="/reportes/:rid/editar" element={<ReportFormPage />} />
+            <Route path="/cargas/:partId/editar" element={<ReportFormPage />} />
             <Route path="/borradores" element={<DraftsPage />} />
             <Route path="/ajustes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/proyectos" replace />} />

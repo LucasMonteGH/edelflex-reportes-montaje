@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, ClipboardList, FileEdit, Lock, Pencil, Plus, Trash2, Unlock, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, ClipboardList, FileEdit, Lock, Pencil, Plus, Trash2, Unlock } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { AnswerView } from "@/components/DynamicField";
 import { Badge, Button, Card, CardTitle, Modal, Spinner } from "@/components/ui";
@@ -11,7 +11,8 @@ import { deleteProject } from "@/lib/reports";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import type { DailyReport, FormField, Project } from "@/lib/types";
-import { formatDate, formatList } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import { MONTAJES } from "@/lib/types";
 
 export function EmailBadge({ status }: { status: DailyReport["email_status"] }) {
   if (status === "enviado") return <Badge className="bg-success/15 text-success">Mail enviado</Badge>;
@@ -26,6 +27,7 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [fields, setFields] = useState<FormField[]>([]);
   const [reports, setReports] = useState<DailyReport[] | null>(null);
+  const [montajesByDay, setMontajesByDay] = useState<Record<string, Set<string>>>({});
   const [draft, setDraft] = useState<ReportDraft | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -41,7 +43,14 @@ export default function ProjectDetailPage() {
     const proj = p as Project;
     setProject(proj);
     setFields(f.filter((x) => x.active || proj.data[x.field_key] != null));
-    setReports((reps ?? []) as DailyReport[]);
+    const days = (reps ?? []) as DailyReport[];
+    setReports(days);
+    const by: Record<string, Set<string>> = {};
+    if (days.length) {
+      const { data: secs } = await supabase.from("report_sections").select("day_id, montaje").in("day_id", days.map((d) => d.id));
+      (secs ?? []).forEach((s: { day_id: string; montaje: string }) => (by[s.day_id] ??= new Set()).add(s.montaje));
+    }
+    setMontajesByDay(by);
     setDraft(drafts.find((d) => d.key === newDraftKey(pid)) ?? null);
   }, [pid]);
 
@@ -151,7 +160,7 @@ export default function ProjectDetailPage() {
           ) : (
             <div className="space-y-2">
               {reports.map((r) => {
-                const by = formatList(r.data.realizado_por);
+                const done = montajesByDay[r.id] ?? new Set();
                 return (
                   <Link key={r.id} to={`/reportes/${r.id}`} className="block rounded-lg border bg-background p-3 transition-colors">
                     <div className="flex items-start justify-between gap-2">
@@ -161,11 +170,18 @@ export default function ProjectDetailPage() {
                       </div>
                       <EmailBadge status={r.email_status} />
                     </div>
-                    {by && (
-                      <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                        <Users className="h-3.5 w-3.5" /> {by}
-                      </div>
-                    )}
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {MONTAJES.map((m) => (
+                        <span
+                          key={m.value}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            done.has(m.value) ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {m.value === "pem" ? "PEM" : m.label.replace("Montaje ", "")}
+                        </span>
+                      ))}
+                    </div>
                   </Link>
                 );
               })}

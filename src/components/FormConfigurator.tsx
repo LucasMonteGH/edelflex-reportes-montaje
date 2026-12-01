@@ -18,18 +18,17 @@ export const INPUT_TYPE_LABEL: Record<InputType, string> = {
   select: "Opción única",
   multiselect: "Opción múltiple",
   people: "Personal Edelflex",
-  blocks: "Grupos de texto + imágenes",
   images: "Imágenes",
 };
 const TYPES_FOR: Record<FormName, InputType[]> = {
   proyecto: ["text", "textarea", "number", "date", "email", "tel", "yesno", "select", "multiselect"],
-  reporte: ["text", "textarea", "number", "date", "yesno", "select", "multiselect", "people", "blocks", "images"],
+  reporte: ["text", "textarea", "number", "date", "yesno", "select", "multiselect", "people", "images"],
 };
 const FORM_TITLE: Record<FormName, string> = {
   proyecto: "Datos del proyecto",
-  reporte: "Preguntas del reporte diario",
+  reporte: "Preguntas de cada montaje",
 };
-const LOCKED = new Set(["fecha"]); // no se puede desactivar
+const LOCKED = new Set<string>(); // preguntas que no se pueden desactivar
 
 type Draft = {
   label: string;
@@ -127,7 +126,7 @@ export function FormConfigurator({ form }: { form: FormName }) {
       <p className="mb-3 text-xs text-muted-foreground">
         Editá, ordená, activá/desactivá o agregá preguntas. Los cambios aplican a lo que se cargue desde ahora; los
         reportes ya guardados no se modifican.
-        {form === "reporte" && " La conformidad del cliente y las firmas son fijas al final de cada reporte."}
+        {form === "reporte" && " Se repiten dentro de cada montaje (mecánico, eléctrico, PEM). La fecha, el tipo de montaje, la conformidad y las firmas son fijos."}
       </p>
       {!fields ? (
         <p className="text-sm text-muted-foreground">Cargando…</p>

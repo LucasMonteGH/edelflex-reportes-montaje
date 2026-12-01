@@ -1,5 +1,5 @@
 import { BUCKET, supabase } from "./supabase";
-import type { Block, Photo } from "./types";
+import type { Photo } from "./types";
 
 /** Achica la foto al cargarla (máx. 1600 px, JPEG 0.8) para no saturar el almacenamiento. */
 export async function fileToCompressedDataUrl(file: File, max = 1600, quality = 0.8): Promise<string> {
@@ -63,14 +63,7 @@ export async function uploadPhotos(photos: Photo[], folder: string, onEach?: () 
 
 export function countLocalPhotos(value: unknown): number {
   if (!Array.isArray(value)) return 0;
-  let n = 0;
-  for (const item of value as unknown[]) {
-    if (!item || typeof item !== "object") continue;
-    const it = item as Partial<Photo & Block>;
-    if (Array.isArray(it.photos)) n += it.photos.filter((p) => isLocal(p.url)).length;
-    else if (typeof it.url === "string" && isLocal(it.url)) n += 1;
-  }
-  return n;
+  return value.filter((p) => p && typeof p === "object" && typeof (p as Photo).url === "string" && isLocal((p as Photo).url)).length;
 }
 
 /** Todas las rutas de storage de un reporte (para borrar). */

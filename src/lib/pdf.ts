@@ -5,8 +5,8 @@
  * "Edelflex · código · número · Página N de M".
  */
 import { jsPDF } from "jspdf";
-import type { Block, DailyReport, FormField, Photo, Project } from "./types";
-import { CONFORMITY_OPTIONS } from "./types";
+import type { DailyReport, FormField, Photo, Project, ReportPart, ReportSection } from "./types";
+import { CONFORMITY_OPTIONS, hasSignatures, montajeLabel, montajeOrder } from "./types";
 import { formatDate, formatList } from "./utils";
 
 type RGB = [number, number, number];
@@ -265,14 +265,18 @@ function shortValue(f: FormField, v: unknown): string {
   if (Array.isArray(v)) return formatList(v) || "No informado";
   return txt(v);
 }
-const isLong = (f: FormField) => ["textarea", "blocks", "images"].includes(f.input_type);
+const isLong = (f: FormField) => ["textarea", "images"].includes(f.input_type);
 const pdfLabel = (f: FormField) => f.pdf_label?.trim() || f.label;
+const isEmpty = (v: unknown) =>
+  v === null || v === undefined || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && v.length === 0);
 
 export type PdfInput = {
-  report: Pick<DailyReport, "report_number" | "report_date" | "data" | "conformity" | "client_comment" | "client_absent" | "client_signature_url" | "client_signature_name" | "edelflex_signature_url" | "edelflex_signature_name">;
+  day: Pick<DailyReport, "report_number" | "report_date">;
   project: Pick<Project, "data">;
+  parts: ReportPart[];
+  sections: ReportSection[];
   projectFields: FormField[];
-  reportFields: FormField[];
+  sectionFields: FormField[];
   settings: Record<string, string>;
 };
 
@@ -280,10 +284,122 @@ function fillTemplate(t: string, data: Record<string, unknown>): string {
   return t.replace(/\{(\w+)\}/g, (_, k: string) => String(data[k] ?? "").trim());
 }
 
+/** Un montaje: sus respuestas en el orden configurado. */
+async function drawSection(pdf: jsPDF, sec: ReportSection, fields: FormField[], startY: number): Promise<number> {
+  let y = section(pdf, montajeLabel(sec.montaje), startY, 14);
+  const d = sec.data ?? {};
+  let prevShown = false; // si la pregunta anterior se mostró (para pegar las fotos a su texto)
+  for (const f of fields) {
+    const v = d[f.field_key];
+    if (isEmpty(v)) {
+      if (f.required && !isLong(f)) y = fullRow(pdf, pdfLabel(f), "No informado", y);
+      prevShown = false;
+      continue;
+    }
+    if (f.input_type === "textarea") {
+      y = subTitle(pdf, pdfLabel(f), y, 10);
+      y = textBlock(pdf, String(v).trim(), y, 8);
+    } else if (f.input_type === "images") {
+      if (!prevShown) y = subTitle(pdf, pdfLabel(f), y, 53);
+      y = await photoGrid(pdf, v as Photo[], y);
+    } else {
+      y = fullRow(pdf, pdfLabel(f), shortValue(f, v), y);
+    }
+    prevShown = true;
+  }
+  return y;
+}
+
+/** Conformidad + firmas de una carga (solo lo que se cargó). */
+async function drawSignatureBlock(pdf: jsPDF, part: ReportPart, title: string, startY: number): Promise<number> {
+  const sigH = 32;
+  const labH = 8;
+  const hasConf = !!part.conformity;
+  const hasSigs = !!(part.client_signature_url || part.edelflex_signature_url);
+  // Título + todo el bloque juntos en la misma página.
+  const need = 7 + (hasConf ? 9 : 0) + (part.client_comment ? 7 : 0) + (hasSigs ? sigH + labH : 0);
+  let y = startY;
+  if (y + need > CONTENT_BOTTOM) y = newPage(pdf);
+  y = section(pdf, title, y, need - 7);
+  if (hasConf) {
+    const h = 9;
+    const cw = CONTENT_W / CONFORMITY_OPTIONS.length;
+    color(pdf, "draw", BLACK);
+    pdf.setLineWidth(0.2);
+    pdf.rect(MARGIN, y, CONTENT_W, h);
+    CONFORMITY_OPTIONS.forEach((o, i) => {
+      const x = MARGIN + i * cw;
+      if (i > 0) pdf.line(x, y, x, y + h);
+      const box = 3.4;
+      const bx = x + 4;
+      const by = y + (h - box) / 2;
+      pdf.rect(bx, by, box, box);
+      const on = part.conformity === o.value;
+      if (on) {
+        pdf.setLineWidth(0.45);
+        pdf.line(bx + 0.6, by + 0.6, bx + box - 0.6, by + box - 0.6);
+        pdf.line(bx + box - 0.6, by + 0.6, bx + 0.6, by + box - 0.6);
+        pdf.setLineWidth(0.2);
+      }
+      pdf.setFont("helvetica", on ? "bold" : "normal");
+      pdf.setFontSize(7.6);
+      color(pdf, "text", BLACK);
+      pdf.text(o.label.toUpperCase(), bx + box + 2, y + h / 2 + 1.2);
+    });
+    y += h;
+  }
+  if (part.client_comment?.trim()) y = fullRow(pdf, "Comentarios del cliente", part.client_comment.trim(), y);
+  if (!hasSigs) return y;
+  if (y + sigH + labH > CONTENT_BOTTOM) y = newPage(pdf);
+  const halfW = CONTENT_W / 2;
+  color(pdf, "draw", BLACK);
+  pdf.setLineWidth(0.2);
+  pdf.rect(MARGIN, y, CONTENT_W, sigH + labH);
+  pdf.line(MARGIN + halfW, y, MARGIN + halfW, y + sigH + labH);
+  pdf.line(MARGIN, y + sigH, MARGIN + CONTENT_W, y + sigH);
+  const sigs = await Promise.all([
+    part.client_signature_url ? loadSignature(part.client_signature_url) : null,
+    part.edelflex_signature_url ? loadSignature(part.edelflex_signature_url) : null,
+  ]);
+  sigs.forEach((img, i) => {
+    if (!img) return;
+    const x = MARGIN + i * halfW;
+    const s = Math.min((halfW - 20) / img.width, (sigH - 6) / img.height);
+    const w = img.width * s;
+    const h = img.height * s;
+    pdf.addImage(img.data, "JPEG", x + (halfW - w) / 2, y + (sigH - h) / 2, w, h);
+  });
+  pdf.setFontSize(7.4);
+  color(pdf, "text", BLACK);
+  const caption = (label: string, name: string, cx: number) => {
+    const l = clean(label);
+    const n = clean(name);
+    pdf.setFont("helvetica", "bold");
+    const lw = pdf.getTextWidth(l);
+    pdf.setFont("helvetica", "normal");
+    const nw = pdf.getTextWidth(n);
+    if (lw + nw > halfW - 4) {
+      pdf.setFont("helvetica", "bold");
+      pdf.text(l.trim(), cx, y + sigH + 3.6, { align: "center", maxWidth: halfW - 4 });
+      pdf.setFont("helvetica", "normal");
+      pdf.text(n, cx, y + sigH + 6.8, { align: "center", maxWidth: halfW - 4 });
+      return;
+    }
+    const x0 = cx - (lw + nw) / 2;
+    pdf.setFont("helvetica", "bold");
+    pdf.text(l, x0, y + sigH + 5);
+    pdf.setFont("helvetica", "normal");
+    pdf.text(n, x0 + lw, y + sigH + 5);
+  };
+  caption("Firma y aclaración Cliente: ", part.client_signature_url ? part.client_signature_name?.trim() || "" : "-", MARGIN + halfW / 2);
+  caption("Firma y aclaración Edelflex: ", part.edelflex_signature_url ? part.edelflex_signature_name?.trim() || "" : "-", MARGIN + halfW + halfW / 2);
+  return y + sigH + labH;
+}
+
 export async function generateRdmPdf(input: PdfInput): Promise<Blob> {
-  const { report, project, projectFields, reportFields, settings } = input;
+  const { day, project, projectFields, sectionFields, settings } = input;
+  const sections = [...input.sections].sort((a, b) => montajeOrder(a.montaje) - montajeOrder(b.montaje));
   const p = project.data ?? {};
-  const d = report.data ?? {};
   const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4", compress: true });
   const formCode = settings.pdf_form_code?.trim() ?? "";
 
@@ -327,159 +443,43 @@ export async function generateRdmPdf(input: PdfInput): Promise<Blob> {
     pdf.text(`Última revisión ${settings.pdf_revision_date?.trim() ?? ""}`, rightX + 2, y + 9, { maxWidth: rightW - 4 });
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(8);
-    pdf.text(`N° RDM: ${report.report_number}`, rightX + 2, y + 17, { maxWidth: rightW - 4 });
+    pdf.text(`N° RDM: ${day.report_number}`, rightX + 2, y + 17, { maxWidth: rightW - 4 });
     pdf.setFont("helvetica", "normal");
-    pdf.text(`Fecha: ${formatDate(report.report_date)}`, rightX + 2, y + 23, { maxWidth: rightW - 4 });
+    pdf.text(`Fecha: ${formatDate(day.report_date)}`, rightX + 2, y + 23, { maxWidth: rightW - 4 });
     y += height;
   }
 
-  // ---- información general (proyecto + datos cortos del reporte)
-  const shortCells: Cell[] = [];
+  // ---- información general
+  const cells: Cell[] = [];
   const longProject: FormField[] = [];
   for (const f of projectFields) {
     if (isLong(f)) longProject.push(f);
-    else shortCells.push({ label: pdfLabel(f), value: shortValue(f, p[f.field_key]) });
+    else cells.push({ label: pdfLabel(f), value: shortValue(f, p[f.field_key]) });
   }
-  const reportShort = reportFields.filter((f) => !isLong(f));
-  const fullWidthKeys = new Set(["people", "multiselect"]);
-  const reportPairs = reportShort.filter((f) => !fullWidthKeys.has(f.input_type));
-  const reportFull = reportShort.filter((f) => fullWidthKeys.has(f.input_type));
-  for (const f of reportPairs) {
-    const v = f.field_key === "fecha" ? report.report_date : d[f.field_key];
-    shortCells.push({ label: pdfLabel(f), value: shortValue(f, v) });
-  }
+  cells.push({ label: "Fecha", value: formatDate(day.report_date) });
   y = section(pdf, "Información general", y);
   const rows: [Cell | null, Cell | null][] = [];
-  for (let i = 0; i < shortCells.length; i += 2) rows.push([shortCells[i]!, shortCells[i + 1] ?? null]);
+  for (let i = 0; i < cells.length; i += 2) rows.push([cells[i]!, cells[i + 1] ?? null]);
   y = pairRows(pdf, rows, y);
-  for (const f of reportFull) y = fullRow(pdf, pdfLabel(f), shortValue(f, d[f.field_key]), y);
+  y = fullRow(pdf, "Montajes del día", sections.map((s) => montajeLabel(s.montaje)).join(" · ") || "No informado", y);
   for (const f of longProject) y = fullRow(pdf, pdfLabel(f), txt(p[f.field_key]), y);
 
-  // ---- secciones largas del reporte, en el orden configurado
-  for (const f of reportFields.filter(isLong)) {
-    const v = d[f.field_key];
-    if (f.input_type === "textarea") {
-      y = section(pdf, pdfLabel(f), y, 12);
-      y = textBlock(pdf, txt(v), y, 14);
-    } else if (f.input_type === "images") {
-      const photos = (Array.isArray(v) ? v : []) as Photo[];
-      if (!photos.length) continue;
-      y = section(pdf, pdfLabel(f), y, 53);
-      y = await photoGrid(pdf, photos, y);
-    } else if (f.input_type === "blocks") {
-      const blocks = ((Array.isArray(v) ? v : []) as Block[]).filter(
-        (b) => b.title?.trim() || b.text?.trim() || b.photos?.length,
-      );
-      y = section(pdf, pdfLabel(f), y, 14);
-      if (!blocks.length) {
-        y = textBlock(pdf, "No informado", y);
-        continue;
-      }
-      for (const b of blocks) {
-        if (b.title?.trim()) y = subTitle(pdf, b.title.trim(), y, b.text?.trim() ? 10 : 53);
-        if (b.text?.trim()) y = textBlock(pdf, b.text.trim(), y, 8);
-        if (b.photos?.length) y = await photoGrid(pdf, b.photos, y);
-      }
+  // ---- montajes + firmas
+  // Varias cargas firmadas → cada firma debajo de su montaje.
+  // Una sola → al final de todo. Ninguna → sin sección de firmas.
+  const signed = input.parts.filter(hasSignatures);
+  const partSections = (partId: string) => sections.filter((s) => s.part_id === partId);
+  const sigTitle = (partId: string) =>
+    `Conformidad y firmas · ${partSections(partId).map((s) => montajeLabel(s.montaje)).join(" · ")}`;
+  for (const sec of sections) {
+    y = await drawSection(pdf, sec, sectionFields, y);
+    if (signed.length > 1) {
+      const part = signed.find((pt) => pt.id === sec.part_id);
+      const mine = partSections(sec.part_id);
+      if (part && mine[mine.length - 1]?.id === sec.id) y = await drawSignatureBlock(pdf, part, sigTitle(part.id), y);
     }
   }
-
-  // ---- conformidad del cliente
-  y = section(pdf, "Conformidad del cliente", y, 20);
-  {
-    const h = 9;
-    if (y + h > CONTENT_BOTTOM) y = newPage(pdf);
-    const cw = CONTENT_W / CONFORMITY_OPTIONS.length;
-    color(pdf, "draw", BLACK);
-    pdf.setLineWidth(0.2);
-    pdf.rect(MARGIN, y, CONTENT_W, h);
-    CONFORMITY_OPTIONS.forEach((o, i) => {
-      const x = MARGIN + i * cw;
-      if (i > 0) pdf.line(x, y, x, y + h);
-      const box = 3.4;
-      const bx = x + 4;
-      const by = y + (h - box) / 2;
-      pdf.rect(bx, by, box, box);
-      if (!report.client_absent && report.conformity === o.value) {
-        pdf.setLineWidth(0.45);
-        pdf.line(bx + 0.6, by + 0.6, bx + box - 0.6, by + box - 0.6);
-        pdf.line(bx + box - 0.6, by + 0.6, bx + 0.6, by + box - 0.6);
-        pdf.setLineWidth(0.2);
-      }
-      pdf.setFont("helvetica", report.conformity === o.value && !report.client_absent ? "bold" : "normal");
-      pdf.setFontSize(7.6);
-      color(pdf, "text", BLACK);
-      pdf.text(o.label.toUpperCase(), bx + box + 2, y + h / 2 + 1.2);
-    });
-    y += h;
-  }
-  y = fullRow(
-    pdf,
-    "Comentarios del cliente",
-    report.client_absent ? "Cliente no presente" : txt(report.client_comment),
-    y,
-  );
-
-  // ---- firmas
-  y = section(pdf, "Firmas", y, 48);
-  {
-    const sigH = 36;
-    const labH = 8;
-    if (y + sigH + labH > CONTENT_BOTTOM) {
-      y = newPage(pdf);
-      y = section(pdf, "Firmas", y, 48);
-    }
-    const halfW = CONTENT_W / 2;
-    color(pdf, "draw", BLACK);
-    pdf.setLineWidth(0.2);
-    pdf.rect(MARGIN, y, CONTENT_W, sigH + labH);
-    pdf.line(MARGIN + halfW, y, MARGIN + halfW, y + sigH + labH);
-    pdf.line(MARGIN, y + sigH, MARGIN + CONTENT_W, y + sigH);
-    const sigs = await Promise.all([
-      report.client_absent || !report.client_signature_url ? null : loadSignature(report.client_signature_url),
-      report.edelflex_signature_url ? loadSignature(report.edelflex_signature_url) : null,
-    ]);
-    sigs.forEach((img, i) => {
-      const x = MARGIN + i * halfW;
-      if (img) {
-        const s = Math.min((halfW - 20) / img.width, (sigH - 6) / img.height);
-        const w = img.width * s;
-        const h = img.height * s;
-        pdf.addImage(img.data, "JPEG", x + (halfW - w) / 2, y + (sigH - h) / 2, w, h);
-      } else if (i === 0 && report.client_absent) {
-        pdf.setFont("helvetica", "italic");
-        pdf.setFontSize(8);
-        color(pdf, "text", MUTED);
-        pdf.text("Cliente no presente", x + halfW / 2, y + sigH / 2, { align: "center" });
-      }
-    });
-    pdf.setFontSize(7.4);
-    color(pdf, "text", BLACK);
-    const clientName = report.client_absent ? "-" : report.client_signature_name?.trim() || "";
-    const caption = (label: string, name: string, cx: number) => {
-      const l = clean(label);
-      const n = clean(name);
-      pdf.setFont("helvetica", "bold");
-      const lw = pdf.getTextWidth(l);
-      pdf.setFont("helvetica", "normal");
-      const nw = pdf.getTextWidth(n);
-      if (lw + nw > halfW - 4) {
-        // No entra en una línea: etiqueta arriba, nombre abajo.
-        pdf.setFont("helvetica", "bold");
-        pdf.text(l.trim(), cx, y + sigH + 3.6, { align: "center", maxWidth: halfW - 4 });
-        pdf.setFont("helvetica", "normal");
-        pdf.text(n, cx, y + sigH + 6.8, { align: "center", maxWidth: halfW - 4 });
-        return;
-      }
-      const x0 = cx - (lw + nw) / 2;
-      pdf.setFont("helvetica", "bold");
-      pdf.text(l, x0, y + sigH + 5);
-      pdf.setFont("helvetica", "normal");
-      pdf.text(n, x0 + lw, y + sigH + 5);
-    };
-    caption("Firma y aclaración Cliente: ", clientName, MARGIN + halfW / 2);
-    caption("Firma y aclaración Edelflex: ", report.edelflex_signature_name?.trim() || "", MARGIN + halfW + halfW / 2);
-    y += sigH + labH;
-  }
+  if (signed.length === 1) y = await drawSignatureBlock(pdf, signed[0]!, "Conformidad y firmas", y);
 
   // ---- pie en todas las páginas
   const pages = pdf.getNumberOfPages();
@@ -488,7 +488,7 @@ export async function generateRdmPdf(input: PdfInput): Promise<Blob> {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7.5);
     color(pdf, "text", MUTED);
-    const parts = ["Edelflex", formCode, report.report_number, `Página ${i} de ${pages}`].filter(Boolean);
+    const parts = ["Edelflex", formCode, day.report_number, `Página ${i} de ${pages}`].filter(Boolean);
     pdf.text(parts.join(" · "), PAGE_W / 2, PAGE_H - 5, { align: "center" });
   }
   return pdf.output("blob");

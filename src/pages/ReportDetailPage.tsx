@@ -1,34 +1,34 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, ClipboardList, Download, Mail, PenLine, Pencil, ThumbsUp, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Download, Mail, PenLine, Pencil, Plus, Trash2, Wrench } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { AnswerView } from "@/components/DynamicField";
 import { ProgressOverlay } from "@/components/ProgressOverlay";
-import { Button, Card, CardTitle, Modal, Spinner } from "@/components/ui";
+import { Button, Card, Modal, Spinner } from "@/components/ui";
 import { loadFields } from "@/lib/config";
-import { buildPdf, deleteReport, loadReportBundle, pdfFileName, publishReport, type SaveProgress } from "@/lib/reports";
+import { buildDayPdf, deletePart, loadDayBundle, pdfFileName, publishDay, type DayBundle, type SaveProgress } from "@/lib/reports";
 import { useAuth } from "@/lib/auth";
-import { CONFORMITY_OPTIONS, type DailyReport, type FormField, type Project } from "@/lib/types";
+import { CONFORMITY_OPTIONS, MONTAJES, hasSignatures, montajeLabel, type FormField, type ReportPart } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { EmailBadge } from "./ProjectDetailPage";
 
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+
 export default function ReportDetailPage() {
-  const { rid } = useParams();
+  const { rid } = useParams(); // id del día
   const navigate = useNavigate();
   const { admin, user } = useAuth();
-  const [report, setReport] = useState<DailyReport | null>(null);
-  const [project, setProject] = useState<Project | null>(null);
+  const [b, setB] = useState<DayBundle | null>(null);
   const [fields, setFields] = useState<FormField[]>([]);
   const [progress, setProgress] = useState<SaveProgress | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [toDelete, setToDelete] = useState<ReportPart | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [{ report, project }, f] = await Promise.all([loadReportBundle(rid!), loadFields("reporte", false)]);
-      setReport(report);
-      setProject(project);
-      setFields(f.filter((x) => x.field_key === "fecha" || x.active || report.data[x.field_key] != null));
+      const [bundle, f] = await Promise.all([loadDayBundle(rid!), loadFields("reporte", false)]);
+      setB(bundle);
+      setFields(f.filter((x) => x.active || bundle.sections.some((s) => s.data[x.field_key] != null)));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -38,15 +38,15 @@ export default function ReportDetailPage() {
   }, [load]);
 
   const download = async () => {
-    if (!report || !project) return;
+    if (!b) return;
     setProgress({ label: "Generando PDF" });
     try {
-      const blob = await buildPdf(report, project);
+      const blob = await buildDayPdf(b);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = pdfFileName(report, project);
-      document.body.appendChild(a); // en Android el nombre del archivo solo se respeta si el link está en la página
+      a.download = pdfFileName(b.day, b.project);
+      document.body.appendChild(a); // en Android el nombre solo se respeta si el link está en la página
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -58,8 +58,8 @@ export default function ReportDetailPage() {
   };
 
   const resend = async () => {
-    if (!report || !project) return;
-    const res = await publishReport(report, project, setProgress);
+    if (!b) return;
+    const res = await publishDay(b.day.id, [], setProgress);
     setProgress(null);
     if (res.ok) toast.success("Mail enviado");
     else toast.error(`El mail falló: ${res.error}`);
@@ -67,17 +67,23 @@ export default function ReportDetailPage() {
   };
 
   const doDelete = async () => {
-    if (!report) return;
+    if (!b || !toDelete) return;
+    const part = toDelete;
+    setToDelete(null);
+    setProgress({ label: "Eliminando" });
     try {
-      await deleteReport(report);
-      toast.success("Reporte eliminado");
-      navigate(`/proyectos/${report.project_id}`, { replace: true });
+      const r = await deletePart(part, b.project, b.day.report_date);
+      toast.success("Carga eliminada");
+      if (r.dayDeleted) navigate(`/proyectos/${b.project.id}`, { replace: true });
+      else void load();
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      setProgress(null);
     }
   };
 
-  if (!report || !project)
+  if (!b)
     return (
       <>
         <AppHeader title="Reporte" />
@@ -85,12 +91,15 @@ export default function ReportDetailPage() {
       </>
     );
 
-  const canEdit = admin || report.created_by === user?.full_name;
-  const conf = CONFORMITY_OPTIONS.find((o) => o.value === report.conformity);
+  const { day, project, parts, sections } = b;
+  const loaded = new Map(sections.map((s) => [s.montaje, s]));
+  const free = MONTAJES.filter((m) => !loaded.has(m.value));
+  const partOf = (id: string) => parts.find((p) => p.id === id);
+  const canEdit = (p: ReportPart) => admin || p.created_by === user?.full_name;
 
   return (
     <>
-      <AppHeader title={report.report_number} subtitle={`${project.data.proyecto ?? ""} · ${formatDate(report.report_date)}`} />
+      <AppHeader title={day.report_number} subtitle={`${project.data.proyecto ?? ""} · ${formatDate(day.report_date)}`} />
       <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(`/proyectos/${project.id}`)}>
           <ArrowLeft className="h-4 w-4" /> Volver al proyecto
@@ -98,90 +107,141 @@ export default function ReportDetailPage() {
 
         <Card>
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-xl font-bold text-primary">{report.report_number}</div>
-              <div className="text-sm font-medium">{String(project.data.cliente ?? "")} · {String(project.data.proyecto ?? "")}</div>
-              <div className="text-xs text-muted-foreground">
-                Firmado por {report.edelflex_signature_name || "—"} · {new Date(report.created_at).toLocaleString("es-AR")}
+            <div className="min-w-0">
+              <div className="text-xl font-bold text-primary">{day.report_number}</div>
+              <div className="text-sm font-medium">{formatDate(day.report_date)}</div>
+              <div className="text-sm text-muted-foreground">
+                {String(project.data.cliente ?? "")} · {String(project.data.proyecto ?? "")}
               </div>
             </div>
-            <EmailBadge status={report.email_status} />
+            <EmailBadge status={day.email_status} />
           </div>
-          {report.email_error && <p className="mt-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive">{report.email_error}</p>}
+          {day.email_error && <p className="mt-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive">{day.email_error}</p>}
+
+          <ul className="mt-3 space-y-1 text-sm">
+            {MONTAJES.map((m) => {
+              const s = loaded.get(m.value);
+              const p = s && partOf(s.part_id);
+              return (
+                <li key={m.value} className="flex items-center gap-2">
+                  {s ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground/50" />}
+                  <span className={s ? "font-medium" : "text-muted-foreground"}>{m.label}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {s ? `· ${p?.created_by ?? ""} ${p ? hhmm(p.created_at) : ""}` : "· sin reporte para este día"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Button onClick={download}>
               <Download className="h-4 w-4" /> Descargar PDF
             </Button>
             <Button variant="outline" onClick={resend}>
-              <Mail className="h-4 w-4" /> {report.email_status === "enviado" ? "Reenviar mail" : "Enviar mail"}
+              <Mail className="h-4 w-4" /> {day.email_status === "enviado" ? "Reenviar mail" : "Enviar mail"}
             </Button>
-            {canEdit && (
-              <Link to={`/reportes/${report.id}/editar`}>
-                <Button variant="outline" className="w-full">
-                  <Pencil className="h-4 w-4" /> Editar
-                </Button>
-              </Link>
-            )}
-            {admin && (
-              <Button variant="outline" className="text-destructive" onClick={() => setConfirmDelete(true)}>
-                <Trash2 className="h-4 w-4" /> Eliminar
-              </Button>
-            )}
           </div>
-        </Card>
-
-        <Card className="space-y-4">
-          <CardTitle icon={<ClipboardList className="h-5 w-5 text-primary" />}>Reporte del día</CardTitle>
-          {fields.map((f) => (
-            <div key={f.id}>
-              <div className="mb-1 text-sm font-bold text-foreground">{f.label}</div>
-              <div className="text-sm">
-                <AnswerView field={f} value={f.field_key === "fecha" ? report.report_date : report.data[f.field_key]} />
-              </div>
-            </div>
-          ))}
-        </Card>
-
-        <Card>
-          <CardTitle icon={<ThumbsUp className="h-5 w-5 text-primary" />}>Conformidad del cliente</CardTitle>
-          {report.client_absent ? (
-            <p className="text-sm text-muted-foreground">Cliente no presente.</p>
-          ) : (
-            <>
-              <span className="inline-block rounded-lg px-3 py-1.5 text-sm font-bold text-white" style={{ background: conf?.color ?? "#64748b" }}>
-                {conf?.label ?? "Sin respuesta"}
-              </span>
-              {report.client_comment && <p className="mt-3 whitespace-pre-wrap text-sm">{report.client_comment}</p>}
-            </>
+          {free.length > 0 && project.status === "activo" && (
+            <Link to={`/proyectos/${project.id}/reportes/nuevo?fecha=${day.report_date}`} className="mt-2 block">
+              <Button variant="outline" className="w-full border-dashed">
+                <Plus className="h-4 w-4" /> Agregar montaje a este día
+              </Button>
+            </Link>
           )}
         </Card>
 
-        <Card>
-          <CardTitle icon={<PenLine className="h-5 w-5 text-primary" />}>Firmas</CardTitle>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {[
-              { t: "Cliente", url: report.client_absent ? null : report.client_signature_url, name: report.client_absent ? "Cliente no presente" : report.client_signature_name },
-              { t: "Edelflex", url: report.edelflex_signature_url, name: report.edelflex_signature_name },
-            ].map((s) => (
-              <div key={s.t} className="rounded-lg border p-3 text-center">
-                <div className="flex h-28 items-center justify-center">
-                  {s.url ? <img src={s.url} alt={`Firma ${s.t}`} className="max-h-28 object-contain" /> : <span className="text-xs text-muted-foreground">Sin firma</span>}
+        {sections.map((s) => (
+          <Card key={s.id} className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Wrench className="h-5 w-5 text-primary" />
+              <h2 className="text-lg font-semibold text-primary">{montajeLabel(s.montaje)}</h2>
+            </div>
+            {fields.map((f) => {
+              const v = s.data[f.field_key];
+              const empty = v == null || (Array.isArray(v) && !v.length) || (typeof v === "string" && !v.trim());
+              if (empty && !f.required) return null;
+              return (
+                <div key={f.id}>
+                  <div className="mb-1 text-sm font-bold text-foreground">{f.label}</div>
+                  <div className="text-sm">
+                    <AnswerView field={f} value={v} />
+                  </div>
                 </div>
-                <div className="mt-2 border-t pt-2 text-xs text-muted-foreground">Firma y aclaración {s.t}</div>
-                <div className="text-sm font-medium">{s.name || "—"}</div>
+              );
+            })}
+          </Card>
+        ))}
+
+        {parts.map((p) => {
+          const mine = sections.filter((s) => s.part_id === p.id).map((s) => montajeLabel(s.montaje));
+          const conf = CONFORMITY_OPTIONS.find((o) => o.value === p.conformity);
+          return (
+            <Card key={p.id}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-primary">Carga: {mine.join(" · ")}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {p.edelflex_signature_name ? `Firmado por ${p.edelflex_signature_name}` : `Por ${p.created_by ?? "—"}`} ·{" "}
+                    {new Date(p.created_at).toLocaleString("es-AR")}
+                  </div>
+                </div>
+                {canEdit(p) && (
+                  <div className="flex shrink-0 gap-1">
+                    <Link to={`/cargas/${p.id}/editar`}>
+                      <Button size="icon" variant="outline" aria-label="Editar carga">
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    </Link>
+                    <Button size="icon" variant="outline" className="text-destructive" aria-label="Eliminar carga" onClick={() => setToDelete(p)}>
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        </Card>
+              {hasSignatures(p) ? (
+                <div className="mt-3 space-y-3 border-t pt-3">
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <PenLine className="h-4 w-4 text-primary" /> Conformidad y firmas
+                  </div>
+                  {conf && (
+                    <span className="inline-block rounded-lg px-3 py-1.5 text-sm font-bold text-white" style={{ background: conf.color }}>
+                      {conf.label}
+                    </span>
+                  )}
+                  {p.client_comment && <p className="whitespace-pre-wrap text-sm">{p.client_comment}</p>}
+                  {(p.client_signature_url || p.edelflex_signature_url) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { t: "Cliente", url: p.client_signature_url, name: p.client_signature_name },
+                        { t: "Edelflex", url: p.edelflex_signature_url, name: p.edelflex_signature_name },
+                      ].map((x) => (
+                        <div key={x.t} className="rounded-lg border p-2 text-center">
+                          <div className="flex h-20 items-center justify-center">
+                            {x.url ? <img src={x.url} alt={`Firma ${x.t}`} className="max-h-20 object-contain" /> : <span className="text-xs text-muted-foreground">Sin firma</span>}
+                          </div>
+                          <div className="mt-1 border-t pt-1 text-[11px] font-bold">Firma {x.t}</div>
+                          <div className="text-xs">{x.url ? x.name || "—" : "—"}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">Sin conformidad ni firmas.</p>
+              )}
+            </Card>
+          );
+        })}
       </main>
 
       <Modal
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        title="¿Eliminar reporte?"
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        title="¿Eliminar esta carga?"
         footer={
           <>
-            <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+            <Button variant="outline" onClick={() => setToDelete(null)}>
               Cancelar
             </Button>
             <Button variant="destructive" onClick={doDelete}>
@@ -191,7 +251,8 @@ export default function ReportDetailPage() {
         }
       >
         <p className="text-sm text-muted-foreground">
-          Se eliminan <strong>{report.report_number}</strong>, sus fotos, firmas y PDF. Esta acción es irreversible.
+          Se eliminan sus montajes ({toDelete ? sections.filter((s) => s.part_id === toDelete.id).map((s) => montajeLabel(s.montaje)).join(", ") : ""}), fotos y
+          firmas. {parts.length === 1 ? `Es la única carga del día: también se elimina ${day.report_number}.` : "El resto del reporte del día se mantiene."}
         </p>
       </Modal>
       <ProgressOverlay progress={progress} />

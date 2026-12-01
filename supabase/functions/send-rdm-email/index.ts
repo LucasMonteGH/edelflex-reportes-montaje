@@ -1,5 +1,6 @@
 // Edge function: send-rdm-email
-// Un mail interno por reporte diario (RDM) con el PDF adjunto por URL.
+// Un mail interno cada vez que se carga uno o más montajes de un día (RDM),
+// con el PDF del día completo hasta ese momento adjunto por URL.
 // Mismo esquema que send-report-email de RDS: destinatario principal +
 // copias (CC) configurables en Ajustes, remitente configurable, Resend.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -60,21 +61,26 @@ Deno.serve(async (req) => {
   try {
     if (!RESEND_API_KEY) return jsonRes({ ok: false, error: "Falta configurar RESEND_API_KEY en Supabase" }, 500);
 
-    const { reportId, pdfUrl, appUrl } = await req.json();
-    if (!reportId) return jsonRes({ ok: false, error: "reportId requerido" }, 400);
+    const { dayId, pdfUrl, appUrl, newMontajes } = await req.json();
+    if (!dayId) return jsonRes({ ok: false, error: "dayId requerido" }, 400);
     if (typeof pdfUrl !== "string" || !pdfUrl.startsWith(`${SUPABASE_URL}/storage/`))
       return jsonRes({ ok: false, error: "pdfUrl inválido" }, 400);
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const { data: rep, error: rErr } = await supabase
+    const { data: day, error: dErr } = await supabase
       .from("daily_reports")
       .select("*, projects(*)")
-      .eq("id", reportId)
+      .eq("id", dayId)
       .maybeSingle();
-    if (rErr) throw rErr;
-    if (!rep) return jsonRes({ ok: false, error: "Reporte no encontrado" }, 404);
-    const p: Record<string, unknown> = (rep.projects?.data as Record<string, unknown>) ?? {};
-    const d: Record<string, unknown> = (rep.data as Record<string, unknown>) ?? {};
+    if (dErr) throw dErr;
+    if (!day) return jsonRes({ ok: false, error: "Reporte no encontrado" }, 404);
+    const p: Record<string, unknown> = (day.projects?.data as Record<string, unknown>) ?? {};
+    const [{ data: parts }, { data: secs }] = await Promise.all([
+      supabase.from("report_parts").select("*").eq("day_id", dayId).order("created_at"),
+      supabase.from("report_sections").select("*").eq("day_id", dayId),
+    ]);
+    const partById = new Map((parts ?? []).map((x: any) => [x.id, x]));
+    const secByMontaje = new Map((secs ?? []).map((x: any) => [x.montaje, x]));
 
     const { data: settings } = await supabase
       .from("app_settings")
@@ -91,15 +97,39 @@ Deno.serve(async (req) => {
     const dropped: string[] = [];
 
     const v = (x: unknown) => esc(x ?? "—") || "—";
-    const blocks = Array.isArray(d.tareas) ? (d.tareas as { title?: string }[]) : [];
-    const blockTitles = blocks.map((b) => b.title).filter(Boolean).join(" · ");
-    const date = fmtDate(rep.report_date);
+    const date = fmtDate(day.report_date);
+    const MONTAJES: [string, string, string][] = [
+      ["mecanico", "Montaje mecánico", "Mecánico"],
+      ["electrico", "Montaje eléctrico", "Eléctrico"],
+      ["pem", "Puesta en marcha (PEM)", "PEM"],
+    ];
+    const added = new Set<string>(Array.isArray(newMontajes) ? newMontajes.map(String) : []);
+    const loadedShort = MONTAJES.filter(([k]) => secByMontaje.has(k)).map(([, , s]) => s);
+    const subject = `[${day.report_number}] Reporte de montaje — ${p.cliente ?? "—"} — ${p.proyecto ?? "—"} — ${date} — ${loadedShort.join(" + ") || "sin montajes"}`;
 
-    const subject = `[${rep.report_number}] Reporte de montaje — ${p.cliente ?? "—"} — ${p.proyecto ?? "—"} — ${date}`;
+    const time = (iso: string) =>
+      new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+    const statusRows = MONTAJES.map(([k, label]) => {
+      const s: any = secByMontaje.get(k);
+      if (!s) return `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#94a3b8;">○ ${esc(label)}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#94a3b8;">Sin reporte para este día</td></tr>`;
+      const part: any = partById.get(s.part_id);
+      const ops = fmtList(s.data?.operarios);
+      const isNew = added.has(k) ? ` <span style="background:#dcfce7;color:#166534;border-radius:9px;padding:1px 6px;font-size:11px;">nuevo</span>` : "";
+      return `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;"><strong>✓ ${esc(label)}</strong>${isNew}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">${esc(ops)}<br><span style="color:#64748b;font-size:12px;">Cargado ${part ? `por ${esc(part.created_by ?? "")} a las ${esc(time(part.created_at))}` : ""}</span></td></tr>`;
+    }).join("");
+    const difs = MONTAJES.map(([k, label]) => {
+      const t = String((secByMontaje.get(k) as any)?.data?.dificultades ?? "").trim();
+      return t ? `<p style="margin: 4px 0;"><strong>${esc(label)}:</strong> ${esc(t)}</p>` : "";
+    }).join("");
+    const signers = (parts ?? [])
+      .filter((x: any) => x.edelflex_signature_url || x.client_signature_url)
+      .map((x: any) => [x.client_signature_url ? `Cliente: ${x.client_signature_name ?? ""}` : "", x.edelflex_signature_url ? `Edelflex: ${x.edelflex_signature_name ?? ""}` : ""].filter(Boolean).join(" · "))
+      .filter(Boolean);
+    const confs = (parts ?? []).map((x: any) => CONFORMITY[x.conformity ?? ""]).filter(Boolean);
 
     const textoSugerido = `Estimado/a ${p.contacto ?? "cliente"},
 
-Le compartimos el Reporte Diario de Montaje N° ${rep.report_number} del proyecto ${p.proyecto ?? ""}${p.ubicacion ? ` en ${p.ubicacion}` : ""}, correspondiente al ${date}.
+Le compartimos el Reporte Diario de Montaje N° ${day.report_number} del proyecto ${p.proyecto ?? ""}${p.ubicacion ? ` en ${p.ubicacion}` : ""}, correspondiente al ${date}.
 
 Adjunto encontrará el reporte completo en formato PDF.
 
@@ -112,21 +142,22 @@ Equipo Edelflex`;
     <h1 style="color: white; margin: 0; font-size: 20px;">Edelflex — Reporte de montaje</h1>
   </div>
   <div style="padding: 24px; background: #f8fafc;">
-    <p>Se cargó un nuevo reporte diario de montaje. Se adjunta el PDF.</p>
+    <p>${added.size ? `Se cargó ${esc(MONTAJES.filter(([k]) => added.has(k)).map(([, l]) => l).join(" y "))}. ` : "Reenvío del reporte. "}Se adjunta el PDF con todo lo cargado en el día hasta ahora.</p>
     <div style="background: white; border-radius: 8px; padding: 16px; margin: 16px 0; border-left: 4px solid #1e3a5f;">
       <h3 style="margin: 0 0 12px 0; color: #1e3a5f;">Resumen</h3>
-      <p style="margin: 4px 0;"><strong>N° RDM:</strong> ${v(rep.report_number)}</p>
-      <p style="margin: 4px 0;"><strong>Fecha:</strong> ${esc(date)}</p>
+      <p style="margin: 4px 0;"><strong>N° RDM:</strong> ${v(day.report_number)} · <strong>Fecha:</strong> ${esc(date)}</p>
       <p style="margin: 4px 0;"><strong>Cliente:</strong> ${v(p.cliente)}</p>
       <p style="margin: 4px 0;"><strong>Proyecto:</strong> ${v(p.proyecto)}</p>
-      <p style="margin: 4px 0;"><strong>Orden de Venta (OV):</strong> ${v(p.ov)}</p>
-      <p style="margin: 4px 0;"><strong>Ubicación:</strong> ${v(p.ubicacion)}</p>
-      <p style="margin: 4px 0;"><strong>Tareas realizadas por:</strong> ${esc(fmtList(d.realizado_por))}</p>
-      ${blockTitles ? `<p style="margin: 4px 0;"><strong>Frentes de trabajo:</strong> ${esc(blockTitles)}</p>` : ""}
-      <p style="margin: 4px 0;"><strong>Conformidad del cliente:</strong> ${esc(rep.client_absent ? "Cliente no presente" : CONFORMITY[rep.conformity ?? ""] ?? "—")}</p>
-      ${rep.client_comment ? `<p style="margin: 4px 0;"><strong>Comentario del cliente:</strong> ${esc(rep.client_comment)}</p>` : ""}
-      <p style="margin: 4px 0;"><strong>Firmado por Edelflex:</strong> ${v(rep.edelflex_signature_name)}</p>
+      <p style="margin: 4px 0;"><strong>Orden de Venta (OV):</strong> ${v(p.ov)} · <strong>Ubicación:</strong> ${v(p.ubicacion)}</p>
+      ${confs.length ? `<p style="margin: 4px 0;"><strong>Conformidad del cliente:</strong> ${esc(confs.join(" · "))}</p>` : ""}
+      ${signers.length ? `<p style="margin: 4px 0;"><strong>Firmas:</strong> ${esc(signers.join(" | "))}</p>` : ""}
     </div>
+    <div style="background: white; border-radius: 8px; padding: 16px; margin: 16px 0;">
+      <h3 style="margin: 0 0 8px 0; color: #1e3a5f;">Montajes del día</h3>
+      <table style="border-collapse: collapse; width: 100%; font-size: 13px;">${statusRows}</table>
+    </div>
+    ${difs ? `<div style="background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; margin: 16px 0;">
+      <h3 style="margin: 0 0 8px 0; color: #991b1b;">⚠️ Dificultades / Inconvenientes</h3>${difs}</div>` : ""}
     <div style="background: #fffbeb; border: 1px solid #f59e0b; border-radius: 8px; padding: 16px; margin: 16px 0;">
       <h3 style="margin: 0 0 12px 0; color: #92400e;">📋 Datos del cliente para reenvío</h3>
       <p style="margin: 4px 0;"><strong>Cliente:</strong> ${v(p.cliente)}</p>
@@ -139,7 +170,7 @@ Equipo Edelflex`;
       <p style="margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; color: #334155;">${esc(textoSugerido)}</p>
     </div>
     ${typeof appUrl === "string" && /^https?:\/\//.test(appUrl) ? `<div style="text-align: center; margin: 20px 0;">
-      <a href="${esc(`${appUrl}/reportes/${reportId}`)}" style="background-color: #1e3a5f; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">Ver reporte</a>
+      <a href="${esc(`${appUrl}/reportes/${dayId}`)}" style="background-color: #1e3a5f; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">Ver reporte</a>
     </div>` : ""}
     <p style="color: #64748b; font-size: 12px; margin-top: 24px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
       Este es un mensaje automático del sistema de reportes de montaje de Edelflex.
@@ -152,7 +183,7 @@ Equipo Edelflex`;
       to: [internalTo],
       subject,
       html,
-      attachments: [{ filename: `${rep.report_number}.pdf`, path: pdfUrl }],
+      attachments: [{ filename: `${day.report_number}.pdf`, path: pdfUrl }],
     };
     if (cc.length) payload.cc = cc;
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
-import type { Block, FormField, Photo } from "@/lib/types";
+import type { FormField, Photo } from "@/lib/types";
 import { loadStaff } from "@/lib/config";
 import { ChipMulti, ChipSingle, Field, YesNoToggle } from "./Controls";
 import { ImageUploader, PhotoGrid } from "./ImageUploader";
@@ -51,9 +51,6 @@ export function DynamicField({
       break;
     case "images":
       control = <ImageUploader photos={Array.isArray(value) ? (value as Photo[]) : []} onChange={onChange} />;
-      break;
-    case "blocks":
-      control = <BlocksEditor value={Array.isArray(value) ? (value as Block[]) : []} onChange={onChange} />;
       break;
     default:
       control = <Input value={str} onChange={(e) => onChange(e.target.value)} />;
@@ -179,61 +176,6 @@ function PeoplePicker({ value, onChange }: { value: string[]; onChange: (v: stri
   );
 }
 
-/** Grupos de texto + fotos (ej. "Montaje mecánico", "Montaje electroneumático"). */
-function BlocksEditor({ value, onChange }: { value: Block[]; onChange: (v: Block[]) => void }) {
-  const blocks = value.length ? value : [];
-  const update = (id: string, patch: Partial<Block>) => onChange(blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= blocks.length) return;
-    const next = [...blocks];
-    [next[i], next[j]] = [next[j]!, next[i]!];
-    onChange(next);
-  };
-  const remove = (b: Block) => {
-    const hasContent = b.text.trim() || b.title.trim() || b.photos.length;
-    if (hasContent && !window.confirm(`¿Eliminar el grupo "${b.title || "sin título"}" con su texto y fotos?`)) return;
-    onChange(blocks.filter((x) => x.id !== b.id));
-  };
-  const add = () => onChange([...blocks, { id: crypto.randomUUID(), title: "", text: "", photos: [] }]);
-
-  useEffect(() => {
-    if (value.length === 0) add();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return (
-    <div className="space-y-3">
-      {blocks.map((b, i) => (
-        <div key={b.id} className="rounded-lg border-2 border-primary/15 bg-secondary/40 p-3">
-          <div className="mb-2 flex items-center gap-1">
-            <span className="text-xs font-bold uppercase tracking-wide text-primary">Grupo {i + 1}</span>
-            <div className="ml-auto flex items-center">
-              <Button size="icon" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Subir grupo">
-                <ArrowUp className="h-4 w-4" />
-              </Button>
-              <Button size="icon" variant="ghost" disabled={i === blocks.length - 1} onClick={() => move(i, 1)} aria-label="Bajar grupo">
-                <ArrowDown className="h-4 w-4" />
-              </Button>
-              <Button size="icon" variant="ghost" onClick={() => remove(b)} aria-label="Eliminar grupo">
-                <Trash2 className="h-4 w-4 text-destructive" />
-              </Button>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Input value={b.title} onChange={(e) => update(b.id, { title: e.target.value })} placeholder="Título (ej. Montaje mecánico)" className="font-semibold" />
-            <Textarea value={b.text} onChange={(e) => update(b.id, { text: e.target.value })} placeholder="Descripción de las tareas realizadas" />
-            <ImageUploader photos={b.photos} onChange={(photos) => update(b.id, { photos })} />
-          </div>
-        </div>
-      ))}
-      <Button variant="outline" className="h-12 w-full border-dashed" onClick={add}>
-        <Plus className="h-4 w-4" /> Agregar grupo de texto e imágenes
-      </Button>
-    </div>
-  );
-}
-
 /** Vista de solo lectura de una respuesta. */
 export function AnswerView({ field, value }: { field: FormField; value: unknown }) {
   const f = field;
@@ -241,21 +183,6 @@ export function AnswerView({ field, value }: { field: FormField; value: unknown 
   if (f.input_type === "images") {
     const photos = Array.isArray(value) ? (value as Photo[]) : [];
     return photos.length ? <PhotoGrid photos={photos} /> : <span className="text-sm text-muted-foreground">Sin imágenes</span>;
-  }
-  if (f.input_type === "blocks") {
-    const blocks = (Array.isArray(value) ? (value as Block[]) : []).filter((b) => b.title || b.text || b.photos?.length);
-    if (!blocks.length) return empty;
-    return (
-      <div className="space-y-4">
-        {blocks.map((b) => (
-          <div key={b.id} className="space-y-2">
-            {b.title && <div className="font-semibold text-primary">{b.title}</div>}
-            {b.text && <p className="whitespace-pre-wrap text-sm">{b.text}</p>}
-            <PhotoGrid photos={b.photos ?? []} />
-          </div>
-        ))}
-      </div>
-    );
   }
   if (f.input_type === "yesno") return <span>{value === true ? "Sí" : value === false ? "No" : "No informado"}</span>;
   if (f.input_type === "date") return value ? <span>{formatDate(value)}</span> : empty;

@@ -7,19 +7,22 @@ App web (mobile-first) para cargar **reportes diarios de montaje** de proyectos.
 
 1. **Proyectos** → *Nuevo proyecto*: información general (cliente, nombre del proyecto, OV, ubicación,
    contacto, teléfono, email).
-2. Dentro del proyecto → **Nuevo reporte diario**:
-   - Fecha (por defecto, hoy; editable)
-   - Tareas realizadas por (personal Edelflex de Ajustes + nombres a mano)
-   - Tareas realizadas: **grupos de texto + imágenes** (ej. "Montaje mecánico", "Montaje electroneumático")
-   - Imágenes generales
-   - Observaciones / Tareas pendientes
-   - **Conformidad del cliente** (Muy conforme / Conforme / Poco conforme / No conforme) + comentario opcional
-   - **Firmas**: cliente (o "cliente no presente") y Edelflex, con aclaración
-3. Al guardar: se suben fotos y firmas, se genera el PDF (numeración `RDM-00001`, `RDM-00002`, …) y se envía
-   **un mail interno** con el PDF adjunto al destinatario principal (y copias) configurados en Ajustes.
-   El mail incluye los datos del cliente y un texto sugerido para reenviárselo.
+2. Dentro del proyecto → **Nuevo reporte diario** (una *carga*):
+   - Fecha (por defecto, hoy).
+   - Uno o más **montajes**, cada uno con su desplegable (Montaje mecánico / Montaje eléctrico /
+     Puesta en marcha – PEM) y sus preguntas: operarios, tareas realizadas, imágenes (opcional),
+     dificultades / inconvenientes (+ imágenes, opcional) y tareas planificadas para el día siguiente.
+   - **Conformidad y firmas** (opcional, plegado): conformidad, comentario, firma del cliente y de Edelflex.
+3. **Varios dispositivos en paralelo:** todas las cargas de un proyecto en una misma fecha se juntan en
+   **un único reporte del día** (`RDM-00001`, numeración correlativa sin saltos). Un mismo montaje no se
+   puede cargar dos veces el mismo día: la app lo marca y la base lo impide aunque dos celulares guarden a
+   la vez (función `rdm_save_part`).
+4. **Cada carga dispara un mail** con el PDF del día completo hasta ese momento. El mail lista los tres
+   montajes: los cargados (con operarios y quién/cuándo) y el resto como "Sin reporte para este día".
+5. **PDF:** un bloque por montaje. Firmas: si firmaron varias cargas, cada firma va debajo de su(s)
+   montaje(s); si firmó una sola, va al final; si nadie firmó, no hay sección de firmas.
 
-Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga el reporte.
+Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga.
 
 ### Ajustes (solo administradores)
 - Usuarios (crear, rol, habilitar, cambiar contraseña, eliminar)
@@ -41,7 +44,7 @@ Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga 
 ## Puesta en marcha
 
 ### 1. Supabase
-1. Ejecutar `supabase/migrations/0001_init.sql` (SQL Editor o `supabase db push`).
+1. Ejecutar las migraciones de `supabase/migrations/` en orden (SQL Editor o `supabase db push`).
    Crea tablas, numeración RDM, bucket de archivos y el usuario inicial **admin / CLAVE.RDM**
    (cambiar la contraseña desde Ajustes).
 2. Deployar la función: `supabase functions deploy send-rdm-email --no-verify-jwt`.
@@ -61,14 +64,16 @@ En Vercel: importar el repo, framework *Vite*, y cargar `VITE_SUPABASE_URL` y `V
 | Tabla | Contenido |
 |---|---|
 | `projects` | Datos generales del proyecto en `data` (jsonb por `field_key`), `status` activo/cerrado |
-| `daily_reports` | Un reporte diario: `report_number` (RDM-NNNNN), `report_date`, respuestas en `data`, conformidad, firmas, `pdf_url`, estado del mail |
-| `form_fields` | Configurador: preguntas de `proyecto` y `reporte` |
+| `daily_reports` | El **día** de un proyecto: `report_number` (RDM-NNNNN), `report_date`, `pdf_url`, estado del mail. Único por (proyecto, fecha) |
+| `report_parts` | Cada **carga** (dispositivo): conformidad, comentario y firmas (opcionales), `created_by` |
+| `report_sections` | Cada **montaje** de una carga (`mecanico`/`electrico`/`pem`) con sus respuestas en `data`. Único por (día, montaje) |
+| `form_fields` | Configurador: preguntas de `proyecto` y de cada montaje (`reporte`) |
 | `staff` | Personal Edelflex |
 | `app_users` | Usuarios (contraseña bcrypt; login vía función `app_login`) |
 | `app_settings` | Destinatario, remitente, encabezado del PDF |
 | `email_settings` | Copias (CC) |
 
-Storage (`rdm-files`): `rdm/{project_id}/{report_id}/fotos/*.jpg`, `…/firmas/*.png`, `…/RDM-00001.pdf`.
+Storage (`rdm-files`): `rdm/{project_id}/{fecha}/{carga_id}/fotos|firmas/…` y el PDF del día en `rdm/{project_id}/{fecha}/RDM-00001.pdf`.
 
 ## Para la migración a un entorno seguro
 

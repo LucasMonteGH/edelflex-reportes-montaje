@@ -32,6 +32,18 @@ export function ImageUploader({ photos, onChange }: { photos: Photo[]; onChange:
 
   return (
     <div>
+      {photos.length === 0 ? (
+        // Sin fotos: botón chico para no ocupar lugar.
+        <button
+          type="button"
+          onClick={() => setSheet(true)}
+          disabled={busy}
+          className="inline-flex h-10 items-center gap-2 rounded-md border border-dashed border-primary/40 bg-card px-3 text-sm font-medium text-primary active:bg-muted"
+        >
+          <Camera className="h-4 w-4" />
+          {busy ? "Procesando…" : "Agregar fotos"}
+        </button>
+      ) : (
       <div className="grid grid-cols-3 gap-2">
         {photos.map((p) => (
           <div key={p.id} className="relative aspect-square overflow-hidden rounded-lg border bg-muted">
@@ -56,6 +68,7 @@ export function ImageUploader({ photos, onChange }: { photos: Photo[]; onChange:
           <span className="text-xs">{busy ? "Procesando…" : "Agregar"}</span>
         </button>
       </div>
+      )}
 
       {sheet && (
         <div className="fixed inset-0 z-50 flex items-end bg-black/50" onClick={() => setSheet(false)}>

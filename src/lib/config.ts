@@ -43,10 +43,6 @@ export async function loadStaff(): Promise<{ id: string; name: string; active: b
 export function isEmptyValue(f: FormField, v: unknown): boolean {
   if (v === null || v === undefined) return true;
   if (f.input_type === "yesno") return typeof v !== "boolean";
-  if (f.input_type === "blocks") {
-    const arr = Array.isArray(v) ? (v as { title?: string; text?: string; photos?: unknown[] }[]) : [];
-    return !arr.some((b) => (b.text ?? "").trim() || (b.title ?? "").trim() || (b.photos ?? []).length);
-  }
   if (Array.isArray(v)) return v.length === 0;
   return String(v).trim() === "";
 }
