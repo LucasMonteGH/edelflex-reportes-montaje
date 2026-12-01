@@ -26,11 +26,14 @@ Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga.
 
 ### Edición
 
-| Acción | Resultado | Mails |
-|---|---|---|
-| Editar contenido de una carga (textos, fotos, operarios, firmas, agregar/quitar montajes) | Mismo RDM, PDF regenerado | 1: "Se actualizó la carga…" |
-| **Mover de fecha** un montaje (botón en cada montaje del reporte del día). Es la única forma de cambiar de día: la fecha de una carga guardada no se edita | Pasa al RDM de esa fecha (se crea si no existe) con sus textos y fotos; la firma queda con la carga original. Si era el último montaje de su carga, la firma se va con él | 2: RDM nuevo "Se sumó… movido desde…" y RDM viejo "Se quitó… se movió a…" |
-| **Eliminar** una carga | Se borran sus fotos y firmas | 1: "Se eliminó…" |
+Desde el reporte del día, **Editar reporte** abre todos los montajes del día juntos (los que el usuario puede
+editar: admin todos, usuario los suyos). Cada montaje tiene su **fecha**, tipo, preguntas y **Quitar**; la
+conformidad y las firmas de cada carga se editan en la misma pantalla. Al guardar sale **un mail por cada
+reporte afectado** con el resumen ("Se actualizó…", "Se movió … a RDM-…", "Se sumó … movido desde…", "Se quitó…").
+
+- Cambiar la fecha de un montaje lo pasa al RDM de esa fecha (se crea si no existe) con sus textos y fotos. La
+  firma queda con su carga; si era el último montaje de la carga, la firma se va con él.
+- No se puede mover un montaje a un día que ya lo tiene (la app lo marca y la base lo impide).
 
 - Un RDM que se queda sin cargas **se anula** (no se borra): queda en la lista como "Anulado", su número
   no se reutiliza y el mail avisa "ANULADO". Si después se carga algo en ese proyecto y fecha, el mismo RDM
