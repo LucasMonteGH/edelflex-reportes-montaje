@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { DynamicField } from "@/components/DynamicField";
 import { Field } from "@/components/Controls";
@@ -124,7 +124,7 @@ export default function ReportFormPage() {
         if (dr && Array.isArray(dr.sections)) {
           secs = dr.sections.map((s) => ({ ...s, montaje: s.montaje as Montaje | "" }));
           c = { ...c, ...(dr.closure as Partial<Closure>) };
-          if (dr.date) d = dr.date;
+          if (!part && dr.date) d = dr.date;
           toast.info("Se restauró un borrador guardado");
         }
         setSections(secs.length ? secs : [newSection()]);
@@ -300,19 +300,22 @@ export default function ReportFormPage() {
         {/* Fecha y estado del día */}
         <Card className="space-y-3">
           <div id="f-_date">
-            <Field label="Fecha" required error={errors._date}>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Field
+              label="Fecha"
+              required
+              error={errors._date}
+              help={existing ? "Para pasar un montaje a otro día, usá «Mover de fecha» en ese montaje, dentro del reporte del día." : null}
+            >
+              {existing ? (
+                <div className="flex h-12 items-center gap-2 rounded-md border bg-muted px-3 text-base">
+                  <CalendarDays className="h-4 w-4 text-muted-foreground" /> {formatDate(date)}
+                  {original ? <span className="text-sm text-muted-foreground">· {original.number}</span> : null}
+                </div>
+              ) : (
+                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              )}
             </Field>
           </div>
-          {original && date !== original.date && (
-            <div className="flex gap-2 rounded-lg border border-warning bg-warning/15 p-3 text-sm">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-foreground" />
-              <div>
-                Al guardar, esta carga se <strong>mueve</strong> de {original.number} ({formatDate(original.date)}) al reporte del{" "}
-                {formatDate(date)}. Se avisa por mail en los dos reportes.
-              </div>
-            </div>
-          )}
           {taken.size > 0 && (
             <div className="flex gap-2 rounded-lg bg-secondary p-3 text-sm">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

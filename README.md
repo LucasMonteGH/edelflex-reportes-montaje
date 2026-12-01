@@ -29,8 +29,7 @@ Los borradores se guardan solos en el dispositivo (IndexedDB) mientras se carga.
 | Acción | Resultado | Mails |
 |---|---|---|
 | Editar contenido de una carga (textos, fotos, operarios, firmas, agregar/quitar montajes) | Mismo RDM, PDF regenerado | 1: "Se actualizó la carga…" |
-| Cambiar la **fecha** de una carga | La carga entera pasa al RDM de esa fecha (se crea si no existe) | 2: RDM nuevo "Se sumó… movido desde…" y RDM viejo "Se quitó… se movió a…" |
-| **Mover de fecha** un solo montaje (botón en el reporte del día) | Pasa con sus textos y fotos; la firma queda con la carga original. Si era el único montaje de su carga, se mueve la carga entera (con su firma) | 2, como arriba |
+| **Mover de fecha** un montaje (botón en cada montaje del reporte del día). Es la única forma de cambiar de día: la fecha de una carga guardada no se edita | Pasa al RDM de esa fecha (se crea si no existe) con sus textos y fotos; la firma queda con la carga original. Si era el último montaje de su carga, la firma se va con él | 2: RDM nuevo "Se sumó… movido desde…" y RDM viejo "Se quitó… se movió a…" |
 | **Eliminar** una carga | Se borran sus fotos y firmas | 1: "Se eliminó…" |
 
 - Un RDM que se queda sin cargas **se anula** (no se borra): queda en la lista como "Anulado", su número
