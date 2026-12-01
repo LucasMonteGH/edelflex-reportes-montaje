@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, ChevronDown, Info, PenLine, Plus, Save, Send, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, PenLine, Plus, Save, Send, Trash2 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { DynamicField } from "@/components/DynamicField";
 import { Field } from "@/components/Controls";
@@ -316,25 +316,6 @@ export default function ReportFormPage() {
               )}
             </Field>
           </div>
-          {taken.size > 0 && (
-            <div className="flex gap-2 rounded-lg bg-secondary p-3 text-sm">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <div>
-                <div className="font-semibold text-primary">
-                  {dayNumber} · {formatDate(date)} ya tiene cargado:
-                </div>
-                <ul className="mt-1 space-y-0.5">
-                  {[...taken.entries()].map(([m, who]) => (
-                    <li key={m}>
-                      {montajeLabel(m)}
-                      {who ? <span className="text-muted-foreground"> · por {who}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-                {!allTaken && <div className="mt-1 text-muted-foreground">Lo que cargues ahora se suma a ese mismo reporte.</div>}
-              </div>
-            </div>
-          )}
           {allTaken && (
             <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
               Ese día ya tiene los tres montajes cargados. Elegí otra fecha o editá las cargas desde el reporte.
@@ -343,33 +324,15 @@ export default function ReportFormPage() {
         </Card>
 
         {/* Montajes de esta carga */}
-        {sections.map((s, i) => (
+        {sections.map((s) => (
           <Card key={s.key} className="space-y-5">
-            <div className="flex items-center gap-2">
-              <Wrench className="h-5 w-5 text-primary" />
-              <h2 className="text-lg font-semibold text-primary">{s.montaje ? montajeLabel(s.montaje) : `Montaje ${i + 1}`}</h2>
-              {sections.length > 1 && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="ml-auto"
-                  aria-label="Quitar este montaje"
-                  onClick={() => {
-                    const hasData = Object.values(s.answers).some((v) => (Array.isArray(v) ? v.length : v != null && String(v).trim()));
-                    if (hasData && !window.confirm("¿Quitar este montaje con todo lo cargado?")) return;
-                    setSections((ss) => ss.filter((x) => x.key !== s.key));
-                  }}
-                >
-                  <Trash2 className="h-4 w-4 text-destructive" />
-                </Button>
-              )}
-            </div>
             <div id={`f-${s.key}:_montaje`}>
               <Field label="Tipo de montaje" required error={errors[`${s.key}:_montaje`]}>
+                <div className="flex gap-2">
                 <select
                   value={s.montaje}
                   onChange={(e) => updateSection(s.key, { montaje: e.target.value as Montaje })}
-                  className="h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus:border-primary"
+                  className="h-12 w-full min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-base outline-none focus:border-primary"
                 >
                   <option value="">Elegí el montaje…</option>
                   {MONTAJES.map((m) => {
@@ -383,6 +346,21 @@ export default function ReportFormPage() {
                     );
                   })}
                 </select>
+                {sections.length > 1 && (
+                  <Button
+                    variant="outline"
+                    className="h-12 w-12 shrink-0 text-destructive"
+                    aria-label="Quitar este montaje"
+                    onClick={() => {
+                      const hasData = Object.values(s.answers).some((v) => (Array.isArray(v) ? v.length : v != null && String(v).trim()));
+                      if (hasData && !window.confirm("¿Quitar este montaje con todo lo cargado?")) return;
+                      setSections((ss) => ss.filter((x) => x.key !== s.key));
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+                </div>
               </Field>
             </div>
             {fields.map((f) => (
