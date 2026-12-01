@@ -9,7 +9,7 @@ export function AppHeader({ title, subtitle }: { title?: string; subtitle?: stri
       <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
         <img src="/edelflex-logo.png" alt="Edelflex" className="h-7 w-auto shrink-0" />
         {admin && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary">
+          <span className="hidden shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary min-[400px]:inline-flex">
             <ShieldCheck className="h-3 w-3" />
             Admin
           </span>

@@ -13,7 +13,7 @@ import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import { loadDayBundle, saveDayEdit, takenMontajes, type Closure, type DayBundle, type EditSection, type SaveProgress } from "@/lib/reports";
 import { useAuth } from "@/lib/auth";
 import { CONFORMITY_OPTIONS, MONTAJES, montajeLabel, montajeOrder, type FormField, type Montaje, type ReportPart } from "@/lib/types";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, todayISO } from "@/lib/utils";
 
 const closureOf = (p: ReportPart): Closure => ({
   conformity: p.conformity,
@@ -153,6 +153,7 @@ export default function DayEditPage() {
     for (const s of sections) {
       if (s.removed) continue;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date)) errs[`${s.id}:_date`] = "Elegí la fecha";
+      else if (s.date > todayISO()) errs[`${s.id}:_date`] = "No se pueden cargar reportes de días futuros";
       else if (s.date !== day.report_date) {
         if (takenBy[s.date]?.has(s.montaje)) errs[`${s.id}:_date`] = `Ese día ya tiene ${montajeLabel(s.montaje)}${takenBy[s.date]!.get(s.montaje) ? ` (por ${takenBy[s.date]!.get(s.montaje)})` : ""}`;
         else if (sections.some((o) => o.id !== s.id && !o.removed && o.date === s.date && o.montaje === s.montaje))
@@ -262,7 +263,7 @@ export default function DayEditPage() {
                     <>
                       <div id={`f-${s.id}:_date`}>
                         <Field label="Fecha" required error={errors[`${s.id}:_date`]}>
-                          <Input type="date" value={s.date} onChange={(e) => upd(s.id, { date: e.target.value })} />
+                          <Input type="date" value={s.date} max={todayISO()} onChange={(e) => upd(s.id, { date: e.target.value })} />
                         </Field>
                         {s.date !== day.report_date && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && (
                           <div className="mt-2 flex gap-2 rounded-lg border border-warning bg-warning/15 p-2 text-sm">

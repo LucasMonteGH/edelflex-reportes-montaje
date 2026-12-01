@@ -188,6 +188,7 @@ export default function ReportFormPage() {
     if (!fields) return false;
     const errs: Record<string, string> = {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errs._date = "Elegí la fecha";
+    else if (date > todayISO()) errs._date = "No se pueden cargar reportes de días futuros";
     const seen = new Set<string>();
     for (const s of sections) {
       if (!s.montaje) errs[`${s.key}:_montaje`] = "Elegí el montaje";
@@ -312,7 +313,7 @@ export default function ReportFormPage() {
                   {original ? <span className="text-sm text-muted-foreground">· {original.number}</span> : null}
                 </div>
               ) : (
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                <Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
               )}
             </Field>
           </div>

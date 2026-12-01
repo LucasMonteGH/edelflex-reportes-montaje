@@ -57,6 +57,7 @@ export function friendlyError(e: unknown): string {
   const dup = /MONTAJE_DUPLICADO:(\w+)/.exec(msg);
   if (dup) return `${montajeLabel(dup[1]!)} ya fue cargado para ese día (desde otro dispositivo o en otra carga). Elegí otro montaje u otra fecha, o editá el existente.`;
   if (msg.includes("MISMA_FECHA")) return "Elegí una fecha distinta a la actual.";
+  if (msg.includes("FECHA_FUTURA")) return "No se pueden cargar reportes de días futuros.";
   if (msg.includes("SIN_MONTAJES")) return "Cargá al menos un montaje.";
   return msg;
 }
