@@ -155,9 +155,21 @@ export default function ReportDetailPage() {
 
         {sections.map((s) => (
           <Card key={s.id} className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Wrench className="h-5 w-5 text-primary" />
-              <h2 className="text-lg font-semibold text-primary">{montajeLabel(s.montaje)}</h2>
+            <div>
+              <div className="flex items-center gap-2">
+                <Wrench className="h-5 w-5 text-primary" />
+                <h2 className="text-lg font-semibold text-primary">{montajeLabel(s.montaje)}</h2>
+              </div>
+              {(() => {
+                const p = partOf(s.part_id);
+                if (!p) return null;
+                return (
+                  <div className="mt-0.5 pl-7 text-xs text-muted-foreground">
+                    Cargado por {p.created_by ?? "—"} · {new Date(p.created_at).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}
+                    {p.edelflex_signature_name ? ` · Firmado por ${p.edelflex_signature_name}` : ""}
+                  </div>
+                );
+              })()}
             </div>
             {fields.map((f) => {
               const v = s.data[f.field_key];
