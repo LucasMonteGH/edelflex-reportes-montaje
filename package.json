@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:voz": "esbuild supabase/functions/rdm-voice/logic.ts --format=cjs --outfile=node_modules/.cache/voz-logic.cjs --log-level=error && node supabase/functions/rdm-voice/test/validate.test.cjs node_modules/.cache/voz-logic.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.104.1",
@@ -25,6 +26,7 @@
     "@types/react-dom": "^19.1.5",
     "@types/react-signature-canvas": "^1.0.7",
     "@vitejs/plugin-react": "^4.4.1",
+    "esbuild": "^0.24.0",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.8.3",
     "vite": "^6.3.5"

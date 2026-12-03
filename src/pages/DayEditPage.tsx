@@ -8,7 +8,8 @@ import { Field } from "@/components/Controls";
 import { ProgressOverlay } from "@/components/ProgressOverlay";
 import { SignaturePad } from "@/components/SignaturePad";
 import { Button, Card, Input, Spinner, Textarea } from "@/components/ui";
-import { loadFields, validate } from "@/lib/config";
+import { loadFields, loadSettings, validate } from "@/lib/config";
+import { VoiceAssistant } from "@/components/VoiceAssistant";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import { loadDayBundle, saveDayEdit, takenMontajes, type Closure, type DayBundle, type EditSection, type SaveProgress } from "@/lib/reports";
 import { useAuth } from "@/lib/auth";
@@ -51,6 +52,14 @@ export default function DayEditPage() {
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const draftKey = `editday:${rid}`;
   const ready = useRef(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const sectionsRef = useRef<EditSection[]>([]);
+  sectionsRef.current = sections;
+  useEffect(() => {
+    loadSettings()
+      .then((s) => setVoiceOn(s.voice_enabled === "true"))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -261,6 +270,23 @@ export default function DayEditPage() {
                     <p className="text-sm text-muted-foreground">Se va a quitar al guardar (con sus fotos).</p>
                   ) : (
                     <>
+                      {voiceOn && user && (
+                        <VoiceAssistant
+                          userId={user.id}
+                          projectLabel={`${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`}
+                          fields={fields.filter((f) => f.active)}
+                          allowedMontajes={MONTAJES.map((m) => m.value).filter((m) => m === s.montaje || !stayingTypes(s.id).includes(m))}
+                          getState={() => {
+                            const cur = sectionsRef.current.find((x) => x.id === s.id);
+                            return { values: cur?.answers ?? {}, montaje: cur?.montaje ?? s.montaje };
+                          }}
+                          onApply={(patch, montaje) =>
+                            setSections((ss) =>
+                              ss.map((x) => (x.id === s.id ? { ...x, montaje: montaje ?? x.montaje, answers: { ...x.answers, ...patch } } : x)),
+                            )
+                          }
+                        />
+                      )}
                       <div id={`f-${s.id}:_date`}>
                         <Field label="Fecha" required error={errors[`${s.id}:_date`]}>
                           <Input type="date" value={s.date} max={todayISO()} onChange={(e) => upd(s.id, { date: e.target.value })} />

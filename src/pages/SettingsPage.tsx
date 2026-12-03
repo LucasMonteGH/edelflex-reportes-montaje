@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, FileText, HardHat, KeyRound, LogOut, Mail, Plus, ShieldCheck, ShieldOff, Trash2, Users } from "lucide-react";
+import { Check, FileText, HardHat, KeyRound, LogOut, Mail, Mic, Plus, ShieldCheck, ShieldOff, Trash2, Users } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { FormConfigurator } from "@/components/FormConfigurator";
 import { PasswordInput } from "@/components/PasswordInput";
@@ -34,6 +34,7 @@ export default function SettingsPage() {
             <UsersCard />
             <StaffCard />
             <EmailCard />
+            <VoiceCard />
             <PdfCard />
             <FormConfigurator form="proyecto" />
             <FormConfigurator form="reporte" />
@@ -518,6 +519,55 @@ function PdfCard() {
           <Check className="h-4 w-4" /> Guardar encabezado
         </Button>
       </div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------- dictado por voz
+function VoiceCard() {
+  const { user } = useAuth();
+  const [on, setOn] = useState(false);
+  const [check, setCheck] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    loadSettings()
+      .then((s) => setOn(s.voice_enabled === "true"))
+      .catch(() => {});
+  }, []);
+  const toggle = async (v: boolean) => {
+    try {
+      await saveSetting("voice_enabled", v ? "true" : "false");
+      setOn(v);
+      toast.success(v ? "Dictado por voz activado" : "Dictado por voz desactivado");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const verify = async () => {
+    setBusy(true);
+    setCheck(null);
+    const { data, error } = await supabase.functions.invoke("rdm-voice", { body: { action: "check", userId: user?.id } });
+    setBusy(false);
+    if (error || !data?.ok) return setCheck(`No se pudo verificar: ${data?.error ?? error?.message ?? ""}`);
+    if (!data.keyLoaded) return setCheck("Falta cargar OPENAI_API_KEY en Supabase → Edge Functions → Secrets.");
+    if (!data.keyOk) return setCheck(`La clave está cargada pero OpenAI la rechaza: ${data.keyError}`);
+    setCheck(`✓ Clave de OpenAI funcionando. Modelos: ${data.models.transcribe} (audio), ${data.models.text} (texto), ${data.models.tts} (voz).`);
+  };
+  return (
+    <Card>
+      <CardTitle icon={<Mic className="h-5 w-5 text-primary" />}>Dictado por voz (beta)</CardTitle>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Agrega en cada montaje el botón "Dictar por voz": la IA (OpenAI) pasa el audio a texto, completa los campos, marca
+        lo que hay que revisar y dice en voz alta lo que falta. Requiere la clave OPENAI_API_KEY en Supabase → Edge
+        Functions → Secrets. El audio no se guarda; las transcripciones se borran a los 7 días.
+      </p>
+      <label className="flex items-center gap-3 text-sm font-medium">
+        <Switch checked={on} onChange={toggle} label="Dictado por voz" /> {on ? "Activado" : "Desactivado"}
+      </label>
+      <Button variant="outline" className="mt-3 w-full" onClick={verify} disabled={busy}>
+        {busy ? "Verificando…" : "Verificar configuración"}
+      </Button>
+      {check && <p className="mt-2 text-sm">{check}</p>}
     </Card>
   );
 }

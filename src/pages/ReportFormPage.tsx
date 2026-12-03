@@ -8,7 +8,8 @@ import { Field } from "@/components/Controls";
 import { ProgressOverlay } from "@/components/ProgressOverlay";
 import { SignaturePad } from "@/components/SignaturePad";
 import { Button, Card, Input, Spinner, Textarea } from "@/components/ui";
-import { loadFields, validate } from "@/lib/config";
+import { loadFields, loadSettings, validate } from "@/lib/config";
+import { VoiceAssistant } from "@/components/VoiceAssistant";
 import { clearDraft, editDraftKey, loadDraft, newDraftKey, saveDraft, type ReportDraft } from "@/lib/draft";
 import { publishAfterSave, savePart, takenMontajes, type Closure, type SaveProgress, type SectionDraft } from "@/lib/reports";
 import { supabase } from "@/lib/supabase";
@@ -57,6 +58,14 @@ export default function ReportFormPage() {
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [ready, setReady] = useState(false);
   const draftKey = useRef("");
+  const [voiceOn, setVoiceOn] = useState(false);
+  const sectionsRef = useRef<SectionDraft[]>([]);
+  sectionsRef.current = sections;
+  useEffect(() => {
+    loadSettings()
+      .then((s) => setVoiceOn(s.voice_enabled === "true"))
+      .catch(() => {});
+  }, []);
 
   // ---- carga inicial (+ borrador)
   useEffect(() => {
@@ -327,6 +336,23 @@ export default function ReportFormPage() {
         {/* Montajes de esta carga */}
         {sections.map((s) => (
           <Card key={s.key} className="space-y-5">
+            {voiceOn && user && (
+              <VoiceAssistant
+                userId={user.id}
+                projectLabel={`${project.data.proyecto ?? ""} · ${project.data.cliente ?? ""}`}
+                fields={fields.filter((f) => f.active)}
+                allowedMontajes={MONTAJES.map((m) => m.value).filter((m) => m === s.montaje || (!taken.has(m) && !used.has(m)))}
+                getState={() => {
+                  const cur = sectionsRef.current.find((x) => x.key === s.key);
+                  return { values: cur?.answers ?? {}, montaje: cur?.montaje ?? "" };
+                }}
+                onApply={(patch, montaje) =>
+                  setSections((ss) =>
+                    ss.map((x) => (x.key === s.key ? { ...x, montaje: montaje ?? x.montaje, answers: { ...x.answers, ...patch } } : x)),
+                  )
+                }
+              />
+            )}
             <div id={`f-${s.key}:_montaje`}>
               <Field label="Tipo de montaje" required error={errors[`${s.key}:_montaje`]}>
                 <div className="flex gap-2">
